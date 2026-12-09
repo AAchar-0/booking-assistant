@@ -6,7 +6,7 @@
 **Source code:** [github.com/AAchar-0/booking-assistant](https://github.com/AAchar-0/booking-assistant)
 **Author:** [Anade Acharo](https://aachar-0.github.io/)
 
-> Demo project. The business ("Acacia Studio"), staff, prices and bookings are invented. Nothing is charged and no real appointment is made.
+> The sample business, staff, prices and bookings are invented. While `DEMO_NOTICE` is on (the default), booking details and notifications say a booking is not real. Set it to `false` for a live studio.
 
 ## Contents
 
@@ -159,7 +159,7 @@ Environment variables for the backend (all optional in development). A template 
 
 The assistant's safety rules live in this project's code, not in the AI service, so they are the same whichever provider is used. Keys are set only as environment variables on the host, never in the repository. What a visitor types into the assistant is sent to the chosen AI provider, so the demo tells visitors not to type personal details.
 | `AI_DAILY_LIMIT`, `AI_USER_HOURLY_LIMIT` | 200, 20 | Cost caps |
-| `BUSINESS_NAME`, `BUSINESS_TZ` | Acacia Studio (demo), Africa/Nairobi | Business identity and time zone |
+| `BUSINESS_NAME`, `BUSINESS_TZ` | Acacia Studio, Africa/Nairobi | Business identity and time zone |
 | `SLOT_STEP_MINUTES`, `MIN_NOTICE_MINUTES`, `MAX_DAYS_AHEAD`, `CANCEL_MIN_HOURS`, `MAX_ACTIVE_BOOKINGS` | 15, 60, 60, 2, 5 | Booking rules |
 | `LOG_CLIENT_IP` | false | Include client addresses in the access log |
 
@@ -211,3 +211,14 @@ Passwords are hashed with scrypt, logins are rate limited, tokens are signed and
 ## License
 
 [MIT](LICENSE). Copyright (c) 2026 Anade Acharo.
+
+
+## Studio features (version 2)
+
+- **Categories** group the services (the owner manages them). Customers browse by category or search by name, description, search words or category.
+- **Staff** (role ADMIN) post services with a description, search words, price, optional minutes, an optional link button, and optional pictures and videos. Each staff member sees only their own calendar. The account named in `ADMIN_EMAIL` is the OWNER: it sees everything, manages categories and makes other accounts staff.
+- **Calendars**: customers see their booked dates and can open each one; staff see the bookings assigned to them.
+- **Chat** between customers and staff, about one service or in general. Staff are assigned by least open conversations. The owner can read all conversations.
+- **Notifications** (the bell, always at the top): customers are told straight away that a booking went through; staff are told what was booked and when.
+- **Sign-in**: a picture check (self-hosted, with a new-picture button) and, once email is set up, a six-digit code with Confirm and a resend button.
+- Run `npm run migrate` in `backend` once after updating: it adds migration `002_studio_features.sql`. Existing accounts are treated as email-verified.

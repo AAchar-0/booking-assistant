@@ -5,6 +5,10 @@ import { useConfig, go } from '../context.js';
 import { useAuth } from '../auth.jsx';
 import { addDays, formatDate, formatDateTime, formatMoney } from '../format.js';
 import { Notice, Spinner, errorText } from '../ui.jsx';
+import { DateField, Select } from '../components/Controls.jsx';
+import { MediaStrip } from '../components/ServiceCard.jsx';
+import BookingDetail from '../components/BookingDetail.jsx';
+import { refreshNotes } from '../context.js';
 
 export default function BookPage({ params, onBooked }) {
   const config = useConfig();
@@ -38,7 +42,7 @@ export default function BookPage({ params, onBooked }) {
     setBusy(true); setError('');
     try {
       const r = await api('/bookings', { method: 'POST', body: { serviceId, startsAt: chosen.startsAt, notes: notes || undefined } });
-      setDone(r.booking); onBooked?.();
+      setDone(r.booking); onBooked?.(); refreshNotes();
     } catch (e) {
       setError(errorText(e));
       if (e.status === 409) { setChosen(null); setSlots(null); api(`/availability?serviceId=${serviceId}&date=${date}`).then((r) => setSlots(r.slots)); }   // refresh the times
@@ -49,9 +53,10 @@ export default function BookPage({ params, onBooked }) {
     return (
       <section>
         <h1>You are booked</h1>
-        <Notice kind="success">{done.serviceName} with {done.staffName}, {formatDateTime(done.startsAt, config.timezone)} ({config.timezone}).</Notice>
+        <Notice kind="success">Your booking went through.</Notice>
+        <div className="panel"><BookingDetail booking={done} /></div>
         <p>You can cancel up to {config.cancelMinHours} hours before the start from <a href="#/mine">My bookings</a>.</p>
-        <p><a className="button" href="#/">Book another</a></p>
+        <p className="btn-row"><a className="button" href="#/">Book another</a> <a className="button alt" href="#/calendar">Open calendar</a></p>
       </section>
     );
   }
@@ -60,17 +65,11 @@ export default function BookPage({ params, onBooked }) {
     <section>
       <h1>Choose a time</h1>
       <div className="form-row">
-        <label>Service
-          <select value={serviceId} onChange={(e) => setServiceId(e.target.value ? Number(e.target.value) : '')}>
-            <option value="">Select a service</option>
-            {services.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.durationMinutes} min)</option>)}
-          </select>
-        </label>
-        <label>Date
-          <input type="date" value={date} min={config.today} max={addDays(config.today, config.maxDaysAhead)}
-            onChange={(e) => setDate(e.target.value)} />
-        </label>
+        <Select label="Service" value={serviceId} placeholder="Select a service" onChange={(v) => setServiceId(v)}
+          options={services.map((x) => ({ value: x.id, label: x.showMinutes ? `${x.name} (${x.durationMinutes} min)` : x.name }))} />
+        <DateField label="Date" value={date} min={config.today} max={addDays(config.today, config.maxDaysAhead)} onChange={setDate} />
       </div>
+      {service && <MediaStrip media={service.media} />}
       <p className="muted">All times are {config.timezone} time.{service && ` ${service.name}: ${formatMoney(service.priceCents, service.currency)}.`}</p>
 
       <Notice kind="error">{error}</Notice>

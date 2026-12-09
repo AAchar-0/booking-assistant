@@ -42,3 +42,20 @@ Errors look like `{ "error": { "code": "SLOT_UNAVAILABLE", "message": "...", "de
 curl.exe http://localhost:8080/api/services
 curl.exe -X POST http://localhost:8080/api/auth/register -H "Content-Type: application/json" -d '{\"email\":\"me@example.com\",\"fullName\":\"Me\",\"password\":\"a long password\"}'
 ```
+
+## Version 2 additions
+
+| Method and path | Who | What it does |
+|---|---|---|
+| GET `/api/auth/captcha` | anyone | New picture check: `{ id, svg, expiresInSeconds }`. Each picture works once. |
+| POST `/api/auth/register`, `/api/auth/login` | anyone | Now also take `captchaId` and `captchaAnswer`. With sign-in codes on they answer `202 { challenge: { id, email, resendAfterSeconds, minutes } }` instead of a token. |
+| POST `/api/auth/verify` | anyone | `{ challengeId, code }` returns the token. |
+| POST `/api/auth/resend` | anyone | `{ challengeId }` sends a new code (once a minute). |
+| GET `/api/services`, `/api/categories` | anyone | Services with `media`, `keywords`, `showMinutes`, `link`; categories with icons. |
+| GET `/api/media/:id` | anyone | A picture or video (supports byte ranges). |
+| POST `/api/admin/services/:id/media` | staff | Raw file body (JPEG, PNG, WebP up to 1 MB; MP4, WebM up to 8 MB). |
+| POST `/api/admin/services/:id/video-link`, DELETE `/api/admin/media/:id` | staff | Add a video link; remove a file. |
+| POST/DELETE `/api/owner/categories`, GET/POST/DELETE `/api/owner/admins` | owner | Categories and staff. |
+| GET `/api/notifications`, `/api/notifications/unread`, POST `/api/notifications/read` | signed in | The bell. |
+| GET/POST `/api/chat/threads`, GET/POST `/api/chat/threads/:id/messages` | signed in | Chat. |
+| GET `/api/admin/bookings` | staff | Staff see only bookings assigned to them; the owner sees all. |

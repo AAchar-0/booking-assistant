@@ -7,17 +7,23 @@ import { RepoError } from './RepoError.js';
 
 const iso = (value) => (value instanceof Date ? value.toISOString() : value);
 
-const mapUser = (r) => r && { id: r.id, email: r.email, passwordHash: r.password_hash, fullName: r.full_name, role: r.role, createdAt: iso(r.created_at) };
+const mapUser = (r) => r && { id: r.id, email: r.email, passwordHash: r.password_hash, fullName: r.full_name, role: r.role, createdAt: iso(r.created_at), emailVerifiedAt: iso(r.email_verified_at) };
 const mapService = (r) => r && { id: r.id, name: r.name, description: r.description, durationMinutes: r.duration_minutes,
-  priceCents: r.price_cents, currency: r.currency.trim(), active: r.active };
+  priceCents: r.price_cents, currency: r.currency.trim(), active: r.active, categoryId: r.category_id, keywords: r.keywords,
+  linkText: r.link_text, linkUrl: r.link_url, showMinutes: r.show_minutes, createdBy: r.created_by };
 const mapBooking = (r) => r && { id: r.id, customerId: r.customer_id, staffId: r.staff_id, serviceId: r.service_id,
   startsAt: iso(r.starts_at), endsAt: iso(r.ends_at), status: r.status, notes: r.notes, createdVia: r.created_via,
   createdAt: iso(r.created_at), cancelledAt: iso(r.cancelled_at), serviceName: r.service_name, durationMinutes: r.duration_minutes,
-  staffName: r.staff_name, customerName: r.customer_name, customerEmail: r.customer_email };
+  staffName: r.staff_name, staffUserId: r.staff_user_id ?? null, customerName: r.customer_name, customerEmail: r.customer_email };
+
+const mapNote = (r) => r && { id: r.id, userId: r.user_id, kind: r.kind, title: r.title, body: r.body, bookingId: r.booking_id,
+  createdAt: iso(r.created_at), readAt: iso(r.read_at) };
+const mapThread = (r) => r && { id: r.id, customerId: r.customer_id, adminId: r.admin_id, serviceId: r.service_id,
+  customerReadAtId: r.customer_read_msg, adminReadAtId: r.admin_read_msg, createdAt: iso(r.created_at) };
 
 // A booking joined with the names people want to see.
 const BOOKING_SELECT = `
-  SELECT b.*, s.name AS service_name, s.duration_minutes, st.name AS staff_name, u.full_name AS customer_name, u.email AS customer_email
+  SELECT b.*, s.name AS service_name, s.duration_minutes, st.name AS staff_name, st.user_id AS staff_user_id, u.full_name AS customer_name, u.email AS customer_email
   FROM bookings b
   JOIN services s ON s.id = b.service_id
   JOIN staff st ON st.id = b.staff_id
@@ -37,11 +43,11 @@ export function createPgRepo(databaseUrl, { ssl } = {}) {
     pool,
     async ping() { await q('SELECT 1'); return true; },
 
-    async createUser({ email, passwordHash, fullName, role = 'CUSTOMER' }) {
+    async createUser({ email, passwordHash, fullName, role = 'CUSTOMER', verified = true }) {
       try {
         const { rows } = await q(
-          'INSERT INTO users (email, password_hash, full_name, role) VALUES ($1, $2, $3, $4) RETURNING *',
-          [email, passwordHash, fullName, role]);
+          `INSERT INTO users (email, password_hash, full_name, role, email_verified_at) VALUES ($1, $2, $3, $4, CASE WHEN $5 THEN now() END) RETURNING *`,
+          [email, passwordHash, fullName, role, verified]);
         return mapUser(rows[0]);
       } catch (e) {
         if (e.code === '23505') throw new RepoError('EMAIL_TAKEN');     // unique violation
@@ -57,6 +63,44 @@ export function createPgRepo(databaseUrl, { ssl } = {}) {
       return mapUser(rows[0]);
     },
 
+    async setUserRole(id, role) {
+      const { rows } = await q('UPDATE users SET role = $2 WHERE id = $1 RETURNING *', [id, role]);
+      if (!rows.length) throw new RepoError('NOT_FOUND');
+      return mapUser(rows[0]);
+    },
+    async markEmailVerified(id) {
+      return mapUser((await q('UPDATE users SET email_verified_at = COALESCE(email_verified_at, now()) WHERE id = $1 RETURNING *', [id])).rows[0]);
+    },
+    async resetUnverifiedUser(id, { fullName, passwordHash }) {
+      const { rows } = await q('UPDATE users SET full_name = $2, password_hash = $3 WHERE id = $1 AND email_verified_at IS NULL RETURNING *', [id, fullName, passwordHash]);
+      if (!rows.length) throw new RepoError('NOT_FOUND');
+      return mapUser(rows[0]);
+    },
+    async listUsersByRole(roles) { return (await q('SELECT * FROM users WHERE role = ANY($1::text[]) ORDER BY id', [roles])).rows.map(mapUser); },
+
+    async saveLoginCode({ userId, codeHash, expiresAtMs }) {
+      await q('DELETE FROM login_codes WHERE user_id = $1', [userId]);
+      const { rows } = await q('INSERT INTO login_codes (user_id, code_hash, expires_at) VALUES ($1, $2, $3) RETURNING *', [userId, codeHash, new Date(expiresAtMs)]);
+      return { id: rows[0].id, userId, codeHash, expiresAtMs, attempts: 0 };
+    },
+    async getLoginCode(id) {
+      const { rows } = await q('SELECT * FROM login_codes WHERE id = $1', [id]);
+      const r = rows[0];
+      return r && { id: r.id, userId: r.user_id, codeHash: r.code_hash, expiresAtMs: r.expires_at.getTime(), attempts: r.attempts };
+    },
+    async bumpLoginCodeAttempts(id) { await q('UPDATE login_codes SET attempts = attempts + 1 WHERE id = $1', [id]); },
+    async deleteLoginCode(id) { await q('DELETE FROM login_codes WHERE id = $1', [id]); },
+
+    async listCategories() { return (await q('SELECT id, name, icon FROM categories ORDER BY lower(name)')).rows; },
+    async createCategory({ name, icon = 'tag' }) {
+      try { return (await q('INSERT INTO categories (name, icon) VALUES ($1, $2) RETURNING id, name, icon', [name, icon])).rows[0]; }
+      catch (e) { if (e.code === '23505') throw new RepoError('NAME_TAKEN'); throw e; }
+    },
+    async deleteCategory(id) {
+      const r = await q('DELETE FROM categories WHERE id = $1', [id]);
+      if (!r.rowCount) throw new RepoError('NOT_FOUND');
+    },
+
     async listServices({ includeInactive = false } = {}) {
       const { rows } = await q(`SELECT * FROM services ${includeInactive ? '' : 'WHERE active'} ORDER BY id`);
       return rows.map(mapService);
@@ -65,10 +109,12 @@ export function createPgRepo(databaseUrl, { ssl } = {}) {
       const { rows } = await q('SELECT * FROM services WHERE id = $1', [id]);
       return mapService(rows[0]);
     },
-    async createService({ name, description = '', durationMinutes, priceCents, currency = 'KES' }) {
+    async createService({ name, description = '', durationMinutes, priceCents, currency = 'KES', categoryId = null, keywords = '',
+      linkText = '', linkUrl = '', showMinutes = true, createdBy = null }) {
       const { rows } = await q(
-        'INSERT INTO services (name, description, duration_minutes, price_cents, currency) VALUES ($1, $2, $3, $4, $5) RETURNING *',
-        [name, description, durationMinutes, priceCents, currency]);
+        `INSERT INTO services (name, description, duration_minutes, price_cents, currency, category_id, keywords, link_text, link_url, show_minutes, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *`,
+        [name, description, durationMinutes, priceCents, currency, categoryId, keywords, linkText, linkUrl, showMinutes, createdBy]);
       return mapService(rows[0]);
     },
     async updateService(id, c) {
@@ -76,16 +122,42 @@ export function createPgRepo(databaseUrl, { ssl } = {}) {
       const { rows } = await q(
         `UPDATE services SET name = COALESCE($2, name), description = COALESCE($3, description),
            duration_minutes = COALESCE($4, duration_minutes), price_cents = COALESCE($5, price_cents),
-           currency = COALESCE($6, currency), active = COALESCE($7, active)
+           currency = COALESCE($6, currency), active = COALESCE($7, active),
+           category_id = CASE WHEN $8::boolean THEN $9::int ELSE category_id END, keywords = COALESCE($10, keywords),
+           link_text = COALESCE($11, link_text), link_url = COALESCE($12, link_url), show_minutes = COALESCE($13, show_minutes)
          WHERE id = $1 RETURNING *`,
-        [id, c.name ?? null, c.description ?? null, c.durationMinutes ?? null, c.priceCents ?? null, c.currency ?? null, c.active ?? null]);
+        [id, c.name ?? null, c.description ?? null, c.durationMinutes ?? null, c.priceCents ?? null, c.currency ?? null, c.active ?? null,
+          c.categoryId !== undefined, c.categoryId ?? null, c.keywords ?? null, c.linkText ?? null, c.linkUrl ?? null, c.showMinutes ?? null]);
       if (rows.length === 0) throw new RepoError('NOT_FOUND');
       return mapService(rows[0]);
     },
-    async createStaff({ name }) {
-      const { rows } = await q('INSERT INTO staff (name) VALUES ($1) RETURNING id, name, active', [name]);
-      return rows[0];
+    async createStaff({ name, userId = null }) {
+      const { rows } = await q('INSERT INTO staff (name, user_id) VALUES ($1, $2) RETURNING id, name, active, user_id', [name, userId]);
+      return { id: rows[0].id, name: rows[0].name, active: rows[0].active, userId: rows[0].user_id };
     },
+    async findStaffByUserId(userId) {
+      const r = (await q('SELECT id, name, active, user_id FROM staff WHERE user_id = $1', [userId])).rows[0];
+      return r && { id: r.id, name: r.name, active: r.active, userId: r.user_id };
+    },
+
+    async addMedia({ serviceId, kind, contentType = '', data = null, url = '' }) {
+      const r = (await q(
+        `INSERT INTO service_media (service_id, kind, content_type, data, url, position)
+         VALUES ($1, $2, $3, $4, $5, (SELECT COUNT(*) FROM service_media WHERE service_id = $1)) RETURNING id, service_id, kind, content_type, url`,
+        [serviceId, kind, contentType, data, url])).rows[0];
+      return { id: r.id, serviceId: r.service_id, kind: r.kind, contentType: r.content_type, url: r.url };
+    },
+    async listMedia(serviceIds) {
+      if (!serviceIds.length) return [];
+      return (await q('SELECT id, service_id, kind, content_type, url FROM service_media WHERE service_id = ANY($1::int[]) ORDER BY position, id', [serviceIds]))
+        .rows.map((r) => ({ id: r.id, serviceId: r.service_id, kind: r.kind, contentType: r.content_type, url: r.url }));
+    },
+    async getMedia(id) {
+      const r = (await q('SELECT * FROM service_media WHERE id = $1', [id])).rows[0];
+      return r && { id: r.id, serviceId: r.service_id, kind: r.kind, contentType: r.content_type, url: r.url, data: r.data };
+    },
+    async deleteMedia(id) { if (!(await q('DELETE FROM service_media WHERE id = $1', [id])).rowCount) throw new RepoError('NOT_FOUND'); },
+    async countMedia(serviceId) { return (await q('SELECT COUNT(*)::int AS n FROM service_media WHERE service_id = $1', [serviceId])).rows[0].n; },
     async linkStaffService(staffId, serviceId) {
       await q('INSERT INTO staff_services (staff_id, service_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [staffId, serviceId]);
     },
@@ -148,10 +220,11 @@ export function createPgRepo(databaseUrl, { ssl } = {}) {
       const { rows } = await q(`${BOOKING_SELECT} WHERE b.customer_id = $1 ORDER BY b.starts_at`, [customerId]);
       return rows.map(mapBooking);
     },
-    async listBookings({ fromMs, toMs, status }) {
+    async listBookings({ fromMs, toMs, status, staffIds }) {
       const { rows } = await q(
-        `${BOOKING_SELECT} WHERE b.starts_at >= $1 AND b.starts_at < $2 AND ($3::text IS NULL OR b.status = $3) ORDER BY b.starts_at`,
-        [new Date(fromMs), new Date(toMs), status ?? null]);
+        `${BOOKING_SELECT} WHERE b.starts_at >= $1 AND b.starts_at < $2 AND ($3::text IS NULL OR b.status = $3)
+           AND ($4::int[] IS NULL OR b.staff_id = ANY($4::int[])) ORDER BY b.starts_at`,
+        [new Date(fromMs), new Date(toMs), status ?? null, staffIds ?? null]);
       return rows.map(mapBooking);
     },
     async setBookingStatus(id, status, cancelledAtIso = null) {
@@ -176,6 +249,57 @@ export function createPgRepo(databaseUrl, { ssl } = {}) {
     async countServices() {
       return (await q('SELECT COUNT(*)::int AS n FROM services')).rows[0].n;
     },
+
+    async addNotification({ userId, kind, title, body = '', bookingId = null }) {
+      return mapNote((await q('INSERT INTO notifications (user_id, kind, title, body, booking_id) VALUES ($1, $2, $3, $4, $5) RETURNING *',
+        [userId, kind, title, body, bookingId])).rows[0]);
+    },
+    async listNotifications(userId, limit = 50) {
+      return (await q('SELECT * FROM notifications WHERE user_id = $1 ORDER BY id DESC LIMIT $2', [userId, limit])).rows.map(mapNote);
+    },
+    async countUnread(userId) { return (await q('SELECT COUNT(*)::int AS n FROM notifications WHERE user_id = $1 AND read_at IS NULL', [userId])).rows[0].n; },
+    async markNotificationsRead(userId, ids = null) {
+      await q('UPDATE notifications SET read_at = now() WHERE user_id = $1 AND read_at IS NULL AND ($2::int[] IS NULL OR id = ANY($2::int[]))', [userId, ids]);
+    },
+
+    async findOrCreateThread({ customerId, adminId, serviceId = null }) {
+      await q(`INSERT INTO chat_threads (customer_id, admin_id, service_id) VALUES ($1, $2, $3) ON CONFLICT (customer_id, admin_id, COALESCE(service_id, 0)) DO NOTHING`,
+        [customerId, adminId, serviceId]);
+      return mapThread((await q('SELECT * FROM chat_threads WHERE customer_id = $1 AND admin_id = $2 AND COALESCE(service_id, 0) = $3', [customerId, adminId, serviceId ?? 0])).rows[0]);
+    },
+    async getThread(id) { return mapThread((await q('SELECT * FROM chat_threads WHERE id = $1', [id])).rows[0]); },
+    async listThreads({ customerId, adminId }) {
+      const { rows } = await q(
+        `SELECT t.*, cu.full_name AS customer_name, ad.full_name AS admin_name, sv.name AS service_name,
+                lm.body AS last_body, COALESCE(lm.created_at, t.created_at) AS last_at, lm.sender_id AS last_sender_id,
+                (SELECT COUNT(*)::int FROM chat_messages m WHERE m.thread_id = t.id AND m.id > t.customer_read_msg AND m.sender_id <> t.customer_id) AS unread_for_customer,
+                (SELECT COUNT(*)::int FROM chat_messages m WHERE m.thread_id = t.id AND m.id > t.admin_read_msg AND m.sender_id = t.customer_id) AS unread_for_admin
+         FROM chat_threads t
+         JOIN users cu ON cu.id = t.customer_id JOIN users ad ON ad.id = t.admin_id
+         LEFT JOIN services sv ON sv.id = t.service_id
+         LEFT JOIN LATERAL (SELECT body, created_at, sender_id FROM chat_messages WHERE thread_id = t.id ORDER BY id DESC LIMIT 1) lm ON TRUE
+         WHERE ($1::int IS NULL OR t.customer_id = $1) AND ($2::int IS NULL OR t.admin_id = $2)
+         ORDER BY last_at DESC`, [customerId ?? null, adminId ?? null]);
+      return rows.map((r) => ({ ...mapThread(r), customerName: r.customer_name, adminName: r.admin_name, serviceName: r.service_name,
+        lastBody: r.last_body ?? '', lastAt: iso(r.last_at), lastSenderId: r.last_sender_id,
+        unreadForCustomer: r.unread_for_customer, unreadForAdmin: r.unread_for_admin }));
+    },
+    async countOpenThreadsByAdmin() {
+      return new Map((await q('SELECT admin_id, COUNT(*)::int AS n FROM chat_threads GROUP BY admin_id')).rows.map((r) => [r.admin_id, r.n]));
+    },
+    async listMessages(threadId, afterId = 0) {
+      return (await q('SELECT * FROM chat_messages WHERE thread_id = $1 AND id > $2 ORDER BY id', [threadId, afterId])).rows
+        .map((r) => ({ id: r.id, threadId: r.thread_id, senderId: r.sender_id, body: r.body, createdAt: iso(r.created_at) }));
+    },
+    async addMessage({ threadId, senderId, body }) {
+      const r = (await q('INSERT INTO chat_messages (thread_id, sender_id, body) VALUES ($1, $2, $3) RETURNING *', [threadId, senderId, body])).rows[0];
+      return { id: r.id, threadId: r.thread_id, senderId: r.sender_id, body: r.body, createdAt: iso(r.created_at) };
+    },
+    async markThreadRead(threadId, who) {
+      const column = who === 'customer' ? 'customer_read_msg' : 'admin_read_msg';
+      await q(`UPDATE chat_threads SET ${column} = COALESCE((SELECT MAX(id) FROM chat_messages WHERE thread_id = $1), 0) WHERE id = $1`, [threadId]);
+    },
+
     async close() { await pool.end(); },
   };
 }

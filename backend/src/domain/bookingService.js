@@ -32,11 +32,43 @@ export function createBookingService({ repo, config, clock = () => Date.now() })
     return { service, schedule, slots };
   }
 
+  const DEMO_LINE = 'Demo project: this is not a real booking.';
   const presentBooking = (b) => ({
     id: b.id, serviceId: b.serviceId, serviceName: b.serviceName, staffName: b.staffName,
     startsAt: b.startsAt, endsAt: b.endsAt, status: b.status, notes: b.notes, createdVia: b.createdVia,
     local: utcToLocal(Date.parse(b.startsAt), tz),
+    demoNotice: config.demoNotice ? DEMO_LINE : '',
   });
+
+  // What a booking says in words, for notifications: "Standard session on Fri 27 Nov at 10:00 (Africa/Nairobi)".
+  const describe = (b) => {
+    const local = utcToLocal(Date.parse(b.startsAt), tz);
+    const day = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
+      .format(new Date(`${local.date}T00:00:00Z`)).replace(/,/g, '');
+    return `${b.serviceName} on ${day} at ${local.time} (${tz})`;
+  };
+
+  // Everyone who needs to know about a booking: the customer, the admin whose calendar it is, and the owner.
+  async function tellAbout(b, args) {
+    try { await tellAboutUnsafe(b, args); } catch (e) { console.error('Could not save notifications:', e.message); }   // never undo a booking over a message
+  }
+  async function tellAboutUnsafe(b, { customerTitle, customerBody, staffTitle }) {
+    await repo.addNotification({ userId: b.customerId, kind: 'BOOKING', title: customerTitle,
+      body: [customerBody, config.demoNotice ? DEMO_LINE : ''].filter(Boolean).join(' '), bookingId: b.id });
+    const people = new Set();
+    if (b.staffUserId) people.add(b.staffUserId);
+    for (const o of await repo.listUsersByRole(['OWNER'])) people.add(o.id);
+    people.delete(b.customerId);
+    for (const userId of people) {
+      await repo.addNotification({ userId, kind: 'BOOKING', title: staffTitle, body: `${describe(b)}. Customer: ${b.customerName}.`, bookingId: b.id });
+    }
+  }
+
+  // The service's own button (text and link) goes with the booking, so the customer sees it on the booking view.
+  async function withLink(presented) {
+    const s = await repo.getService(presented.serviceId);
+    return { ...presented, link: s && s.linkUrl ? { text: s.linkText || 'Open link', url: s.linkUrl } : null };
+  }
 
   return {
     presentBooking,
@@ -95,7 +127,8 @@ export function createBookingService({ repo, config, clock = () => Date.now() })
             customerId: user.id, staffId: candidate, serviceId: service.id,
             startsAt: new Date(startMs).toISOString(), endsAt: new Date(endMs).toISOString(), notes, via,
           });
-          return presentBooking(booking);
+          await tellAbout(booking, { customerTitle: 'Your booking went through', customerBody: `${describe(booking)} is booked.`, staffTitle: 'New booking' });
+          return withLink(presentBooking(booking));
         } catch (e) {
           if (!(e instanceof RepoError && e.code === 'SLOT_TAKEN')) throw e;
         }
@@ -104,7 +137,7 @@ export function createBookingService({ repo, config, clock = () => Date.now() })
     },
 
     async listMyBookings(user) {
-      return (await repo.listBookingsForCustomer(user.id)).map(presentBooking);
+      return Promise.all((await repo.listBookingsForCustomer(user.id)).map((b) => withLink(presentBooking(b))));
     },
 
     /** Owners may cancel until `cancelMinHours` before the start; admins may always cancel. */
@@ -116,24 +149,31 @@ export function createBookingService({ repo, config, clock = () => Date.now() })
       if (user.role !== 'ADMIN' && Date.parse(booking.startsAt) - clock() < rules.cancelMinHours * HOUR) {
         throw forbidden(`Bookings can be cancelled up to ${rules.cancelMinHours} hours before the start. Please contact the studio.`);
       }
-      return presentBooking(await repo.setBookingStatus(booking.id, 'CANCELLED', new Date(clock()).toISOString()));
+      const cancelled = await repo.setBookingStatus(booking.id, 'CANCELLED', new Date(clock()).toISOString());
+      await tellAbout(cancelled, { customerTitle: 'Booking cancelled', customerBody: `${describe(cancelled)} was cancelled.`, staffTitle: 'Booking cancelled' });
+      return presentBooking(cancelled);
     },
 
     // ---- admin
-    async adminListBookings({ from, to, status }) {
+    // staffIds: null/undefined = every calendar (the owner); a list = only those staff members (an admin sees their own).
+    async adminListBookings({ from, to, status, staffIds }) {
       const fromMs = dayRangeUtc(from, tz).fromMs;
       const toMs = dayRangeUtc(to, tz).toMs;
-      const rows = await repo.listBookings({ fromMs, toMs, status });
+      const rows = await repo.listBookings({ fromMs, toMs, status, staffIds: staffIds ?? undefined });
       return rows.map((b) => ({ ...presentBooking(b), customerName: b.customerName, customerEmail: b.customerEmail }));
     },
-    async adminSetStatus({ bookingId, status }) {
+    async adminSetStatus({ bookingId, status, staffIds }) {
       const booking = await repo.getBooking(bookingId);
-      if (!booking) throw notFound('Booking not found.');
+      if (!booking || (staffIds && !staffIds.includes(booking.staffId))) throw notFound('Booking not found.');
       const updated = await repo.setBookingStatus(bookingId, status, new Date(clock()).toISOString());
+      if (status === 'CANCELLED' && booking.status !== 'CANCELLED') {
+        await tellAbout(updated, { customerTitle: 'Booking cancelled', customerBody: `${describe(updated)} was cancelled by the studio.`, staffTitle: 'Booking cancelled' });
+      }
       return { ...presentBooking(updated), customerName: updated.customerName, customerEmail: updated.customerEmail };
     },
     async adminListServices() { return repo.listServices({ includeInactive: true }); },
     async adminCreateService(input) { return repo.createService(input); },
+    describe,
     async adminUpdateService(id, changes) {
       try { return await repo.updateService(id, changes); }
       catch (e) { if (e instanceof RepoError && e.code === 'NOT_FOUND') throw notFound('Service not found.'); throw e; }

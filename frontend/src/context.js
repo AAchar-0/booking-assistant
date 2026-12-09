@@ -7,3 +7,6 @@ export const useConfig = () => useContext(ConfigContext);
 
 /** go('/book', { service: 2 }) changes the address to #/book?service=2 */
 export const go = (path, params) => { window.location.hash = buildHash(path, params); };
+
+/** Anything that changes notifications (a booking, a message) calls this so the bell updates at once. */
+export const refreshNotes = () => window.dispatchEvent(new Event('notes:refresh'));

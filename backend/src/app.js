@@ -3,11 +3,17 @@
 // and a scripted AI client.
 import express from 'express';
 import { accessLog } from './http/accessLog.js';
-import { HttpError, forbidden, unauthenticated, notFound } from './http/errors.js';
+import { HttpError, forbidden, unauthenticated, notFound, badRequest } from './http/errors.js';
+import { createCaptcha } from './auth/captcha.js';
+import { createMailer } from './mail/mailer.js';
+import { createStudioService, isStaffRole } from './domain/studio.js';
 import { verifyToken } from './auth/tokens.js';
 import { buildRoutes } from './routes.js';
 
-export function createApp({ repo, svc, assistant, config, clock = () => Date.now(), logWrite }) {
+export function createApp({ repo, svc, studio, assistant, config, clock = () => Date.now(), logWrite, captcha, mailer }) {
+  studio = studio ?? createStudioService({ repo, config });
+  captcha = captcha ?? createCaptcha({ secret: config.jwtSecret, now: clock });
+  mailer = mailer ?? createMailer({ apiKey: config.mail.apiKey, from: config.mail.from, fromName: config.mail.fromName });
   const app = express();
   app.disable('x-powered-by');                       // do not advertise the framework
   app.set('trust proxy', config.trustProxy);         // so req.ip is the visitor behind Render's proxy
@@ -32,7 +38,7 @@ export function createApp({ repo, svc, assistant, config, clock = () => Date.now
     if (origin && config.allowedOrigin && origin === config.allowedOrigin) {
       res.set({
         'Access-Control-Allow-Origin': origin, 'Vary': 'Origin',
-        'Access-Control-Allow-Methods': 'GET, POST, PATCH, OPTIONS',
+        'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
         'Access-Control-Allow-Headers': 'Content-Type, Authorization', 'Access-Control-Max-Age': '600',
       });
     }
@@ -53,12 +59,44 @@ export function createApp({ repo, svc, assistant, config, clock = () => Date.now
     return user;
   }
 
-  for (const route of buildRoutes({ repo, svc, assistant, config, clock })) {
+  // Pictures and videos. Anyone may view a file of a visible service; only the admin who owns the service (or the owner) may upload.
+  app.get('/api/media/:id', async (req, res, next) => {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id < 1) throw notFound('File not found.');
+      const file = await studio.getFile(id);
+      const data = file.data;
+      res.set({ 'Content-Type': file.contentType, 'Cache-Control': 'public, max-age=86400', 'Accept-Ranges': 'bytes',
+        'Cross-Origin-Resource-Policy': 'cross-origin', 'Content-Disposition': 'inline' });
+      const range = /^bytes=(\d*)-(\d*)$/.exec(req.get('range') || '');
+      if (range && (range[1] || range[2])) {                       // browsers ask for parts of a video, so it can start playing early
+        let start = range[1] === '' ? Math.max(0, data.length - Number(range[2])) : Number(range[1]);
+        let end = range[1] === '' || range[2] === '' ? data.length - 1 : Math.min(Number(range[2]), data.length - 1);
+        if (start > end || start >= data.length) return res.status(416).set('Content-Range', `bytes */${data.length}`).end();
+        res.status(206).set('Content-Range', `bytes ${start}-${end}/${data.length}`);
+        return res.send(data.subarray(start, end + 1));
+      }
+      return res.send(data);
+    } catch (e) { next(e); }
+  });
+  app.post('/api/admin/services/:id/media', express.raw({ type: () => true, limit: '8mb' }), async (req, res, next) => {
+    try {
+      const user = await authenticate(req);
+      if (!isStaffRole(user)) throw forbidden('Admins only.');
+      const serviceId = Number(req.params.id);
+      if (!Number.isInteger(serviceId) || serviceId < 1) throw badRequest('Some fields are not valid.', { id: 'must be a whole number' });
+      const media = await studio.addUpload({ user, serviceId, data: Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0) });
+      res.status(201).json({ media: { id: media.id, kind: media.kind, url: '' } });
+    } catch (e) { next(e); }
+  });
+
+  for (const route of buildRoutes({ repo, svc, studio, assistant, config, clock, captcha, mailer })) {
     app[route.method](`/api${route.path}`, async (req, res, next) => {
       try {
         if (route.auth !== 'none') {
           req.user = await authenticate(req);
-          if (route.auth === 'admin' && req.user.role !== 'ADMIN') throw forbidden('Admins only.');
+          if (route.auth === 'admin' && !isStaffRole(req.user)) throw forbidden('Admins only.');
+          if (route.auth === 'owner' && req.user.role !== 'OWNER') throw forbidden('Only the main admin can do that.');
         }
         const result = await route.handler({ params: req.params, query: req.query, body: req.body, user: req.user, ip: req.ip });
         // A handler may return { status: 201, body } to choose the HTTP status; otherwise the result is the body (200).

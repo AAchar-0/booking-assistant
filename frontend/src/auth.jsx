@@ -14,17 +14,20 @@ export function AuthProvider({ children }) {
     api('/me').then((r) => setUser(r.user)).catch(() => setUser(null)).finally(() => setReady(true));
   }, []);
 
+  // Returns { challenge } when the server wants an emailed code next, or the user when sign-in is complete.
   const authenticate = useCallback(async (path, body) => {
     const result = await api(path, { method: 'POST', body });
+    if (result.challenge) return { challenge: result.challenge };
     setToken(result.token);
     setUser(result.user);
-    return result.user;
+    return { user: result.user };
   }, []);
 
   const value = useMemo(() => ({
     user, ready,
-    login: (email, password) => authenticate('/auth/login', { email, password }),
-    register: (email, fullName, password) => authenticate('/auth/register', { email, fullName, password }),
+    login: (email, password, captcha) => authenticate('/auth/login', { email, password, ...captcha }),
+    register: (email, fullName, password, captcha) => authenticate('/auth/register', { email, fullName, password, ...captcha }),
+    verify: (challengeId, code) => authenticate('/auth/verify', { challengeId, code }),
     logout: () => { setToken(null); setUser(null); },
   }), [user, ready, authenticate]);
 

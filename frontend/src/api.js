@@ -42,3 +42,18 @@ export async function api(path, { method = 'GET', body } = {}) {
   }
   return data;
 }
+
+/** Address of an uploaded picture or video. */
+export const mediaUrl = (id) => `${BASE}/api/media/${id}`;
+
+/** Sends a file as the raw request body (used for picture and video uploads). */
+export async function upload(path, file) {
+  let response;
+  try {
+    response = await fetch(`${BASE}/api${path}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', Authorization: `Bearer ${getToken()}` }, body: file });
+  } catch { throw new ApiError(0, 'NETWORK', 'Cannot reach the server. Please try again.'); }
+  let data = null;
+  try { data = await response.json(); } catch { /* empty body */ }
+  if (!response.ok) throw new ApiError(response.status, data?.error?.code || 'ERROR', data?.error?.message || `Upload failed (${response.status})`);
+  return data;
+}

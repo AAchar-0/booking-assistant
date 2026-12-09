@@ -5,6 +5,11 @@ import { useConfig } from '../context.js';
 import { useAuth } from '../auth.jsx';
 import { addDays, formatDateTime, formatMoney } from '../format.js';
 import { Notice, Spinner, errorText } from '../ui.jsx';
+import { DateField, Select } from '../components/Controls.jsx';
+import ServiceEditor from '../components/ServiceEditor.jsx';
+import { BookingsCalendar } from './CalendarPage.jsx';
+import { refreshNotes } from '../context.js';
+import Icon, { CATEGORY_ICONS } from '../icons.jsx';
 
 function Bookings() {
   const config = useConfig();
@@ -21,21 +26,17 @@ function Bookings() {
   useEffect(load, [load]);
 
   async function setBookingStatus(id, next) {
-    try { await api(`/admin/bookings/${id}`, { method: 'PATCH', body: { status: next } }); load(); }
+    try { await api(`/admin/bookings/${id}`, { method: 'PATCH', body: { status: next } }); load(); refreshNotes(); }
     catch (e) { setError(errorText(e)); }
   }
 
   return (
     <>
       <div className="form-row">
-        <label>From <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-        <label>To <input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
-        <label>Status
-          <select value={status} onChange={(e) => setStatus(e.target.value)}>
-            <option value="">All</option>
-            {['CONFIRMED', 'COMPLETED', 'CANCELLED', 'NO_SHOW'].map((s) => <option key={s} value={s}>{s.replace('_', ' ')}</option>)}
-          </select>
-        </label>
+        <DateField label="From" value={from} onChange={setFrom} />
+        <DateField label="To" value={to} onChange={setTo} />
+        <Select label="Status" value={status} onChange={setStatus}
+          options={[{ value: '', label: 'All' }, ...['CONFIRMED', 'COMPLETED', 'CANCELLED', 'NO_SHOW'].map((x) => ({ value: x, label: x.replace('_', ' ') }))]} />
       </div>
       <Notice kind="error">{error}</Notice>
       {!rows && !error && <Spinner />}
@@ -55,7 +56,7 @@ function Bookings() {
                   <td className="actions">
                     {b.status === 'CONFIRMED' && <>
                       <button type="button" className="button small" onClick={() => setBookingStatus(b.id, 'COMPLETED')}>Complete</button>
-                      <button type="button" className="button small secondary" onClick={() => setBookingStatus(b.id, 'NO_SHOW')}>No-show</button>
+                      <button type="button" className="button small alt" onClick={() => setBookingStatus(b.id, 'NO_SHOW')}>No-show</button>
                       <button type="button" className="button small danger" onClick={() => setBookingStatus(b.id, 'CANCELLED')}>Cancel</button>
                     </>}
                   </td>
@@ -70,55 +71,85 @@ function Bookings() {
 }
 
 function Services() {
-  const [services, setServices] = useState(null);
-  const [form, setForm] = useState({ name: '', description: '', durationMinutes: 30, price: 1000 });
+  const [data, setData] = useState(null);
+  const [editing, setEditing] = useState(null);      // a service, 'new', or null
   const [error, setError] = useState('');
-  const load = useCallback(() => { api('/admin/services').then((r) => setServices(r.services)).catch((e) => setError(errorText(e))); }, []);
+  const load = useCallback(() => { api('/admin/services').then(setData).catch((e) => setError(errorText(e))); }, []);
   useEffect(load, [load]);
-
-  async function add(e) {
-    e.preventDefault(); setError('');
-    try {
-      await api('/admin/services', { method: 'POST', body: {
-        name: form.name, description: form.description, durationMinutes: Number(form.durationMinutes), priceCents: Math.round(Number(form.price) * 100),
-      } });
-      setForm({ name: '', description: '', durationMinutes: 30, price: 1000 }); load();
-    } catch (err) { setError(errorText(err)); }
-  }
   async function toggle(s) {
     try { await api(`/admin/services/${s.id}`, { method: 'PATCH', body: { active: !s.active } }); load(); }
     catch (err) { setError(errorText(err)); }
   }
-
+  if (editing) return <ServiceEditor key={editing === 'new' ? 'new' : editing.id} service={editing === 'new' ? null : editing} categories={data?.categories ?? []} onSaved={load} onCancel={() => setEditing(null)} />;
   return (
     <>
       <Notice kind="error">{error}</Notice>
-      {!services && !error && <Spinner />}
-      {services && (
+      {!data && !error && <Spinner />}
+      <p><button type="button" className="button" onClick={() => setEditing('new')}><Icon name="plus" size={18} />Add a service</button></p>
+      {data && (
         <div className="table-wrap">
           <table>
-            <thead><tr><th>Name</th><th>Minutes</th><th>Price</th><th>Shown to customers</th><th /></tr></thead>
+            <thead><tr><th>Name</th><th>Category</th><th>Price</th><th>Shown</th><th /></tr></thead>
             <tbody>
-              {services.map((s) => (
+              {data.services.map((s) => (
                 <tr key={s.id}>
-                  <td>{s.name}</td><td>{s.durationMinutes}</td><td>{formatMoney(s.priceCents, s.currency)}</td>
-                  <td>{s.active ? 'Yes' : 'Hidden'}</td>
-                  <td><button type="button" className="button small secondary" onClick={() => toggle(s)}>{s.active ? 'Hide' : 'Show'}</button></td>
+                  <td>{s.name}</td><td>{data.categories.find((c) => c.id === s.categoryId)?.name ?? ''}</td>
+                  <td>{formatMoney(s.priceCents, s.currency)}</td><td>{s.active ? 'Yes' : 'Hidden'}</td>
+                  <td className="actions">
+                    <button type="button" className="button small" onClick={() => setEditing(s)}>Edit</button>
+                    <button type="button" className="button small alt" onClick={() => toggle(s)}>{s.active ? 'Hide' : 'Show'}</button>
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       )}
-      <h2>Add a service</h2>
-      <form onSubmit={add} className="form-row">
-        <label>Name <input required maxLength="100" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
-        <label>Description <input maxLength="500" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></label>
-        <label>Minutes (multiple of 5) <input type="number" min="5" max="480" step="5" required value={form.durationMinutes} onChange={(e) => setForm({ ...form, durationMinutes: e.target.value })} /></label>
-        <label>Price (KES) <input type="number" min="0" step="1" required value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} /></label>
-        <button type="submit" className="button">Add</button>
+    </>
+  );
+}
+
+// Owner only: the category list and who is on the team.
+function Team() {
+  const [cats, setCats] = useState([]);
+  const [admins, setAdmins] = useState([]);
+  const [name, setName] = useState('');
+  const [icon, setIcon] = useState('tag');
+  const [email, setEmail] = useState('');
+  const [error, setError] = useState('');
+  const load = useCallback(() => {
+    api('/categories').then((r) => setCats(r.categories)).catch((e) => setError(errorText(e)));
+    api('/owner/admins').then((r) => setAdmins(r.admins)).catch((e) => setError(errorText(e)));
+  }, []);
+  useEffect(load, [load]);
+  const run = async (fn) => { setError(''); try { await fn(); load(); } catch (e) { setError(errorText(e)); } };
+  return (
+    <>
+      <Notice kind="error">{error}</Notice>
+      <h2>Categories</h2>
+      <ul className="chip-list">
+        {cats.map((c) => (
+          <li key={c.id}><Icon name={c.icon} size={18} />{c.name}
+            <button type="button" className="icon-button small" aria-label={`Delete ${c.name}`} onClick={() => run(() => api(`/owner/categories/${c.id}`, { method: 'DELETE' }))}><Icon name="close" size={16} /></button></li>
+        ))}
+      </ul>
+      <form className="form-row" onSubmit={(e) => { e.preventDefault(); run(async () => { await api('/owner/categories', { method: 'POST', body: { name, icon } }); setName(''); }); }}>
+        <label>New category <input required maxLength="60" value={name} onChange={(e) => setName(e.target.value)} /></label>
+        <Select label="Icon" value={icon} onChange={setIcon} options={CATEGORY_ICONS.map((i) => ({ value: i, label: i }))} />
+        <button type="submit" className="button">Add category</button>
       </form>
-      <p className="muted small">New services need staff and opening hours assigned in the database (see docs) before they show free times.</p>
+      <h2>Staff</h2>
+      <p className="muted small">Staff post services and have their own calendar and chats. The person needs an account first.</p>
+      <ul className="chip-list">
+        {admins.map((a) => (
+          <li key={a.id}>{a.fullName} <span className="muted small">{a.email}</span>
+            {a.role !== 'OWNER' && <button type="button" className="icon-button small" aria-label={`Remove ${a.fullName}`} onClick={() => run(() => api(`/owner/admins/${a.id}`, { method: 'DELETE' }))}><Icon name="close" size={16} /></button>}</li>
+        ))}
+      </ul>
+      <form className="form-row" onSubmit={(e) => { e.preventDefault(); run(async () => { await api('/owner/admins', { method: 'POST', body: { email } }); setEmail(''); }); }}>
+        <label>Email of the new staff member <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></label>
+        <button type="submit" className="button">Make staff</button>
+      </form>
     </>
   );
 }
@@ -149,18 +180,21 @@ export default function AdminPage() {
   const { user, ready } = useAuth();
   const [tab, setTab] = useState('bookings');
   if (!ready) return <Spinner />;
-  if (user?.role !== 'ADMIN') return <section><h1>Admin</h1><p>This area is for studio staff only.</p></section>;
+  if (user?.role !== 'ADMIN' && user?.role !== 'OWNER') return <section><h1>Admin</h1><p>This area is for studio staff only.</p></section>;
+  const tabs = [['bookings', 'Bookings'], ['calendar', 'Calendar'], ['services', 'Services'], ['stats', 'Last 30 days'], ...(user.role === 'OWNER' ? [['team', 'Team']] : [])];
   return (
     <section>
       <h1>Admin</h1>
       <div className="tabs" role="tablist">
-        {[['bookings', 'Bookings'], ['services', 'Services'], ['stats', 'Last 30 days']].map(([id, label]) => (
+        {tabs.map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={tab === id} className={`tab${tab === id ? ' active' : ''}`} onClick={() => setTab(id)}>{label}</button>
         ))}
       </div>
       {tab === 'bookings' && <Bookings />}
+      {tab === 'calendar' && <BookingsCalendar staff />}
       {tab === 'services' && <Services />}
       {tab === 'stats' && <Stats />}
+      {tab === 'team' && <Team />}
     </section>
   );
 }

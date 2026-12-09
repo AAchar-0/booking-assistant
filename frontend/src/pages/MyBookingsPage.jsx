@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api.js';
-import { useConfig } from '../context.js';
 import { useAuth } from '../auth.jsx';
-import { formatDateTime } from '../format.js';
+import BookingDetail from '../components/BookingDetail.jsx';
+import { refreshNotes } from '../context.js';
 import { Notice, Spinner, errorText } from '../ui.jsx';
 
 export default function MyBookingsPage({ version }) {
-  const config = useConfig();
   const { user, ready } = useAuth();
   const [bookings, setBookings] = useState(null);
   const [error, setError] = useState('');
@@ -19,7 +18,7 @@ export default function MyBookingsPage({ version }) {
 
   async function cancel(id) {
     setError('');
-    try { await api(`/bookings/${id}/cancel`, { method: 'POST' }); setConfirming(null); load(); }
+    try { await api(`/bookings/${id}/cancel`, { method: 'POST' }); setConfirming(null); load(); refreshNotes(); }
     catch (e) { setError(errorText(e)); setConfirming(null); }
   }
 
@@ -31,13 +30,12 @@ export default function MyBookingsPage({ version }) {
 
   const row = (b, canCancel) => (
     <li key={b.id} className="card">
-      <h3>{b.serviceName}</h3>
-      <p>{formatDateTime(b.startsAt, config.timezone)} with {b.staffName}{b.createdVia === 'ASSISTANT' ? ' (booked with the assistant)' : ''}</p>
-      <p><span className={`badge badge-${b.status.toLowerCase()}`}>{b.status.replace('_', ' ')}</span></p>
+      <BookingDetail booking={b} />
+      {b.createdVia === 'ASSISTANT' && <p className="muted small">Booked with the assistant</p>}
       {canCancel && (confirming === b.id
         ? <p>Cancel this booking? <button type="button" className="button danger" onClick={() => cancel(b.id)}>Yes, cancel</button>{' '}
-            <button type="button" className="button secondary" onClick={() => setConfirming(null)}>Keep it</button></p>
-        : <button type="button" className="button secondary" onClick={() => setConfirming(b.id)}>Cancel booking</button>)}
+            <button type="button" className="button alt" onClick={() => setConfirming(null)}>Keep it</button></p>
+        : <button type="button" className="button alt" onClick={() => setConfirming(b.id)}>Cancel booking</button>)}
     </li>
   );
 

@@ -12,7 +12,7 @@ export const NOW = zonedToUtc('2026-11-26', '08:00', 'Africa/Nairobi');
 export const TOMORROW = '2026-11-27';
 
 export async function makeWorld({ env = {}, now = NOW } = {}) {
-  const config = loadConfig({ ...env });
+  const config = loadConfig({ CAPTCHA: 'false', SIGNIN_CODES: 'false', ...env });   // the puzzle and codes have their own tests
   const state = { now };
   const clock = () => state.now;
   const repo = createMemoryRepo();

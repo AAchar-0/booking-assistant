@@ -55,6 +55,20 @@ export const v = {
       return new Date(text).toISOString();
     };
   },
+  // An address a button may open. Only these kinds are allowed, so "javascript:" and similar tricks are refused.
+  // An empty text means "no link".
+  link({ schemes = ['https:', 'mailto:', 'tel:'], optional = false } = {}) {
+    return (value) => {
+      if (value === undefined || value === null) return optional ? undefined : fail('is required');
+      const text = v.string({ max: 500 })(value);
+      if (text === '') return '';
+      let url;
+      try { url = new URL(text); } catch { return fail('must be a full address such as https://example.com'); }
+      if (!schemes.includes(url.protocol)) return fail(`must start with ${schemes.join(' or ')}`);
+      if (/\s/.test(text)) return fail('must not contain spaces');
+      return text;
+    };
+  },
   oneOf(allowed, { optional = false } = {}) {
     return (value) => {
       if (value === undefined || value === null) return optional ? undefined : fail('is required');

@@ -10,8 +10,10 @@ import { parse, v } from './http/validate.js';
 import { conflict, unauthenticated, tooManyRequests, HttpError } from './http/errors.js';
 import { RepoError } from './repo/RepoError.js';
 import { addDays, todayIn } from './time/zones.js';
+import { createHmac, randomInt } from 'node:crypto';
+import { ICONS, isStaffRole } from './domain/studio.js';
 
-export function buildRoutes({ repo, svc, assistant, config, clock = () => Date.now() }) {
+export function buildRoutes({ repo, svc, studio, assistant, config, clock = () => Date.now(), captcha, mailer, log = (m) => console.error(m) }) {
   const tz = config.business.timezone;
   // Brute-force protection: attempts per IP+email for logins, per IP for sign-ups, per user for the assistant.
   const loginLimiter = createRateLimiter({ windowMs: 15 * 60_000, max: 10, now: clock });
@@ -22,7 +24,39 @@ export function buildRoutes({ repo, svc, assistant, config, clock = () => Date.n
     const r = limiter.hit(key);
     if (!r.allowed) throw tooManyRequests(r.retryAfterSeconds);
   };
+  const chatLimiter = createRateLimiter({ windowMs: 60_000, max: 30, now: clock });
+  const codeSendLimiter = createRateLimiter({ windowMs: 60 * 60_000, max: 8, now: clock });
+  const captchaLimiter = createRateLimiter({ windowMs: 10 * 60_000, max: 60, now: clock });
   const publicUser = (u) => ({ id: u.id, email: u.email, fullName: u.fullName, role: u.role });
+
+  // ---- sign-in checks: a picture puzzle first, then (when email is set up) a six-digit code.
+  const requireCaptcha = (body) => {
+    if (!config.signIn.captcha) return;
+    if (!captcha.check(body?.captchaId, body?.captchaAnswer)) {
+      throw new HttpError(400, 'CAPTCHA', 'The letters in the picture did not match. Please try the new picture.');
+    }
+  };
+  const codeHash = (userId, code) => createHmac('sha256', config.jwtSecret).update(`code|${userId}|${code}`).digest('base64url');
+  const challengeId = (codeId, userId) => `${codeId}.${createHmac('sha256', config.jwtSecret).update(`challenge|${codeId}|${userId}`).digest('base64url')}`;
+  const maskEmail = (email) => email.replace(/^(.).*(@.*)$/, '$1***$2');
+  async function sendCode(user) {
+    limit(codeSendLimiter, `user:${user.id}`);
+    const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+    const saved = await repo.saveLoginCode({ userId: user.id, codeHash: codeHash(user.id, code), expiresAtMs: clock() + config.signIn.codeMinutes * 60_000 });
+    if (mailer.enabled) {
+      try {
+        await mailer.send({ to: user.email, subject: `${config.business.name}: your sign-in code`,
+          text: `Your sign-in code is ${code}. It works for ${config.signIn.codeMinutes} minutes. If you did not try to sign in, ignore this email and nobody gets in.` });
+      } catch (e) {
+        await repo.deleteLoginCode(saved.id);
+        log(`Could not send a sign-in code: ${e.message}`);
+        throw new HttpError(503, 'EMAIL_FAILED', 'We could not send the code by email. Please try again in a minute.');
+      }
+    } else if (!config.production) {
+      log(`[development only] sign-in code for ${user.email}: ${code}`);
+    }
+    return { challenge: { id: challengeId(saved.id, user.id), email: maskEmail(user.email), resendAfterSeconds: 60, minutes: config.signIn.codeMinutes } };
+  }
   const issueToken = (user) => signToken({ sub: user.id, role: user.role }, config.jwtSecret, config.tokenTtlSeconds, clock());
 
   return [
@@ -35,14 +69,21 @@ export function buildRoutes({ repo, svc, assistant, config, clock = () => Date.n
     { method: 'get', path: '/config', auth: 'none', async handler() {
       return {
         businessName: config.business.name, timezone: tz, assistantEnabled: assistant.enabled,
+        demoNotice: config.demoNotice, captcha: config.signIn.captcha, signInCodes: config.signIn.codes,
         minNoticeMinutes: config.booking.minNoticeMinutes, maxDaysAhead: config.booking.maxDaysAhead,
         cancelMinHours: config.booking.cancelMinHours, today: todayIn(tz, clock()), demoMode: repo.kind === 'memory',
       };
     } },
 
     // ---------------------------------------------------------------- accounts
+    { method: 'get', path: '/auth/captcha', auth: 'none', async handler({ ip }) {
+      limit(captchaLimiter, ip);
+      return captcha.create();
+    } },
+
     { method: 'post', path: '/auth/register', auth: 'none', async handler({ body, ip }) {
       limit(registerLimiter, ip);
+      requireCaptcha(body);
       const input = parse({
         email: v.email(), fullName: v.string({ min: 1, max: 100 }), password: v.string({ min: 10, max: 128, trim: false }),
       }, body);
@@ -50,7 +91,13 @@ export function buildRoutes({ repo, svc, assistant, config, clock = () => Date.n
         throw new HttpError(400, 'VALIDATION', 'Some fields are not valid.', { password: 'must not contain your email name' });
       }
       try {
-        const user = await repo.createUser({ email: input.email, fullName: input.fullName, passwordHash: await hashPassword(input.password) });
+        const passwordHash = await hashPassword(input.password);
+        // Someone who never confirmed an address cannot lock it for everybody else: signing up again replaces that unconfirmed account.
+        const existing = await repo.findUserByEmail(input.email);
+        let user;
+        if (existing && !existing.emailVerifiedAt && existing.role === 'CUSTOMER') user = await repo.resetUnverifiedUser(existing.id, { fullName: input.fullName, passwordHash });
+        else user = await repo.createUser({ email: input.email, fullName: input.fullName, passwordHash, verified: !config.signIn.codes });
+        if (config.signIn.codes) return { status: 202, body: await sendCode(user) };
         return { status: 201, body: { token: issueToken(user), user: publicUser(user) } };
       } catch (e) {
         if (e instanceof RepoError && e.code === 'EMAIL_TAKEN') throw conflict('EMAIL_TAKEN', 'An account with this email already exists.');
@@ -61,18 +108,53 @@ export function buildRoutes({ repo, svc, assistant, config, clock = () => Date.n
     { method: 'post', path: '/auth/login', auth: 'none', async handler({ body, ip }) {
       const input = parse({ email: v.email(), password: v.string({ min: 1, max: 128, trim: false }) }, body);
       limit(loginLimiter, `${ip}|${input.email}`);
+      requireCaptcha(body);
       const user = await repo.findUserByEmail(input.email);
       // Always do one password check, even for unknown emails, so timing does not reveal which emails exist.
       const ok = await verifyPassword(input.password, user ? user.passwordHash : await dummyHashPromise);
       if (!user || !ok) throw unauthenticated('Wrong email or password.');
+      if (config.signIn.codes) return { status: 202, body: await sendCode(user) };
       return { token: issueToken(user), user: publicUser(user) };
+    } },
+
+    // Step two of signing in: the six-digit code from the email.
+    { method: 'post', path: '/auth/verify', auth: 'none', async handler({ body, ip }) {
+      limit(loginLimiter, `verify|${ip}`);
+      const input = parse({ challengeId: v.string({ min: 3, max: 200 }), code: v.string({ min: 6, max: 6 }) }, body);
+      const [rawId] = input.challengeId.split('.');
+      const saved = /^\d+$/.test(rawId) ? await repo.getLoginCode(Number(rawId)) : null;
+      const bad = () => new HttpError(400, 'BAD_CODE', 'That code is not right or has run out. Check the email, or ask for a new code.');
+      if (!saved || input.challengeId !== challengeId(saved.id, saved.userId)) throw bad();
+      if (saved.expiresAtMs <= clock() || saved.attempts >= config.signIn.maxCodeTries) { await repo.deleteLoginCode(saved.id); throw bad(); }
+      if (codeHash(saved.userId, input.code) !== saved.codeHash) {
+        await repo.bumpLoginCodeAttempts(saved.id);
+        throw bad();
+      }
+      await repo.deleteLoginCode(saved.id);
+      const user = await repo.markEmailVerified(saved.userId);
+      return { token: issueToken(user), user: publicUser(user) };
+    } },
+
+    // "Send a new code": allowed once a minute, and only for a code that was really asked for.
+    { method: 'post', path: '/auth/resend', auth: 'none', async handler({ body, ip }) {
+      limit(loginLimiter, `resend|${ip}`);
+      const input = parse({ challengeId: v.string({ min: 3, max: 200 }) }, body);
+      const [rawId] = input.challengeId.split('.');
+      const saved = /^\d+$/.test(rawId) ? await repo.getLoginCode(Number(rawId)) : null;
+      if (!saved || input.challengeId !== challengeId(saved.id, saved.userId)) throw new HttpError(400, 'BAD_CODE', 'Please sign in again to get a code.');
+      const user = await repo.findUserById(saved.userId);
+      return { status: 202, body: await sendCode(user) };
     } },
 
     { method: 'get', path: '/me', auth: 'user', async handler({ user }) { return { user: publicUser(user) }; } },
 
     // ---------------------------------------------------------------- public catalogue
     { method: 'get', path: '/services', auth: 'none', async handler() {
-      return { services: await svc.listServices() };
+      return { services: await studio.catalog(), categories: await studio.listCategories() };
+    } },
+
+    { method: 'get', path: '/categories', auth: 'none', async handler() {
+      return { categories: await studio.listCategories() };
     } },
 
     { method: 'get', path: '/availability', auth: 'none', async handler({ query }) {
@@ -106,42 +188,55 @@ export function buildRoutes({ repo, svc, assistant, config, clock = () => Date.n
     } },
 
     // ---------------------------------------------------------------- admin
-    { method: 'get', path: '/admin/bookings', auth: 'admin', async handler({ query }) {
+    // An admin sees only the bookings on their own calendar. The owner sees every calendar.
+    { method: 'get', path: '/admin/bookings', auth: 'admin', async handler({ user, query }) {
       const today = todayIn(tz, clock());
       const input = parse({
         from: v.date({}), to: v.date({}),
         status: v.oneOf(['CONFIRMED', 'CANCELLED', 'COMPLETED', 'NO_SHOW'], { optional: true }),
       }, { from: today, to: addDays(today, 14), ...query });
-      return { bookings: await svc.adminListBookings(input) };
+      return { bookings: await svc.adminListBookings({ ...input, staffIds: await studio.calendarScope(user) }) };
     } },
 
-    { method: 'patch', path: '/admin/bookings/:id', auth: 'admin', async handler({ params, body }) {
+    { method: 'patch', path: '/admin/bookings/:id', auth: 'admin', async handler({ user, params, body }) {
       const { id } = parse({ id: v.int({ min: 1 }) }, params);
       const { status } = parse({ status: v.oneOf(['CONFIRMED', 'CANCELLED', 'COMPLETED', 'NO_SHOW']) }, body);
-      return { booking: await svc.adminSetStatus({ bookingId: id, status }) };
+      return { booking: await svc.adminSetStatus({ bookingId: id, status, staffIds: await studio.calendarScope(user) }) };
     } },
 
-    { method: 'get', path: '/admin/services', auth: 'admin', async handler() {
-      return { services: await svc.adminListServices() };
+    { method: 'get', path: '/admin/services', auth: 'admin', async handler({ user }) {
+      return { services: await studio.catalog({ includeInactive: true, onlyCreatedBy: user.role === 'OWNER' ? undefined : user.id }), categories: await studio.listCategories() };
     } },
 
-    { method: 'post', path: '/admin/services', auth: 'admin', async handler({ body }) {
+    { method: 'post', path: '/admin/services', auth: 'admin', async handler({ user, body }) {
       const input = parse({
         name: v.string({ min: 1, max: 100 }), description: v.string({ max: 500, optional: true }),
-        durationMinutes: v.int({ min: 5, max: 480 }), priceCents: v.int({ min: 0, max: 100_000_000 }),
-        currency: v.string({ min: 3, max: 3, optional: true }),
+        durationMinutes: v.int({ min: 5, max: 480, optional: true }), priceCents: v.int({ min: 0, max: 100_000_000 }),
+        currency: v.string({ min: 3, max: 3, optional: true }), categoryId: v.int({ min: 1, optional: true }),
+        keywords: v.string({ max: 200, optional: true }), linkText: v.string({ max: 40, optional: true }), linkUrl: v.link({ optional: true }),
+        showMinutes: v.boolean({ optional: true }),
       }, body);
+      // The length is optional. Left empty it counts as 60 minutes and is not shown to customers.
+      if (input.durationMinutes === undefined) { input.durationMinutes = 60; input.showMinutes = false; }
       if (input.durationMinutes % 5 !== 0) throw new HttpError(400, 'VALIDATION', 'Some fields are not valid.', { durationMinutes: 'must be a multiple of 5' });
-      return { status: 201, body: { service: await svc.adminCreateService(input) } };
+      if (input.linkUrl && !input.linkText) input.linkText = 'Open link';
+      const person = await studio.ensureStaff(user);
+      const service = await svc.adminCreateService({ ...input, createdBy: user.id });
+      await repo.linkStaffService(person.id, service.id);
+      return { status: 201, body: { service } };
     } },
 
-    { method: 'patch', path: '/admin/services/:id', auth: 'admin', async handler({ params, body }) {
+    { method: 'patch', path: '/admin/services/:id', auth: 'admin', async handler({ user, params, body }) {
       const { id } = parse({ id: v.int({ min: 1 }) }, params);
+      await studio.mayEditService(user, id);
       const changes = parse({
         name: v.string({ min: 1, max: 100, optional: true }), description: v.string({ max: 500, optional: true }),
         durationMinutes: v.int({ min: 5, max: 480, optional: true }), priceCents: v.int({ min: 0, max: 100_000_000, optional: true }),
-        active: v.boolean({ optional: true }),
+        active: v.boolean({ optional: true }), categoryId: v.int({ min: 1, optional: true }), keywords: v.string({ max: 200, optional: true }),
+        linkText: v.string({ max: 40, optional: true }), linkUrl: v.link({ optional: true }), showMinutes: v.boolean({ optional: true }),
       }, body);
+      if (body && body.categoryId === null) changes.categoryId = null;        // null means "no category"
+      if (changes.linkUrl && changes.linkText === undefined && !(await repo.getService(id)).linkText) changes.linkText = 'Open link';
       if (changes.durationMinutes !== undefined && changes.durationMinutes % 5 !== 0) {
         throw new HttpError(400, 'VALIDATION', 'Some fields are not valid.', { durationMinutes: 'must be a multiple of 5' });
       }
@@ -149,6 +244,68 @@ export function buildRoutes({ repo, svc, assistant, config, clock = () => Date.n
     } },
 
     { method: 'get', path: '/admin/stats', auth: 'admin', async handler() { return svc.adminStats(); } },
+
+    { method: 'post', path: '/admin/services/:id/video-link', auth: 'admin', async handler({ user, params, body }) {
+      const { id } = parse({ id: v.int({ min: 1 }) }, params);
+      const { url } = parse({ url: v.link({ schemes: ['https:'] }) }, body);
+      if (!url) throw new HttpError(400, 'VALIDATION', 'Some fields are not valid.', { url: 'is required' });
+      return { status: 201, body: { media: await studio.addVideoLink({ user, serviceId: id, url }) } };
+    } },
+    { method: 'delete', path: '/admin/media/:id', auth: 'admin', async handler({ user, params }) {
+      const { id } = parse({ id: v.int({ min: 1 }) }, params);
+      await studio.removeMedia({ user, mediaId: id });
+      return { ok: true };
+    } },
+
+    // ---------------------------------------------------------------- owner only
+    { method: 'post', path: '/owner/categories', auth: 'owner', async handler({ body }) {
+      const input = parse({ name: v.string({ min: 1, max: 60 }), icon: v.oneOf(ICONS) }, body);
+      return { status: 201, body: { category: await studio.createCategory(input) } };
+    } },
+    { method: 'delete', path: '/owner/categories/:id', auth: 'owner', async handler({ params }) {
+      const { id } = parse({ id: v.int({ min: 1 }) }, params);
+      await studio.deleteCategory(id);
+      return { ok: true };
+    } },
+    { method: 'get', path: '/owner/admins', auth: 'owner', async handler() { return { admins: await studio.listAdmins() }; } },
+    { method: 'post', path: '/owner/admins', auth: 'owner', async handler({ body }) {
+      const { email } = parse({ email: v.email() }, body);
+      return { status: 201, body: { admin: await studio.makeAdmin({ email }) } };
+    } },
+    { method: 'delete', path: '/owner/admins/:id', auth: 'owner', async handler({ params }) {
+      const { id } = parse({ id: v.int({ min: 1 }) }, params);
+      await studio.removeAdmin({ id });
+      return { ok: true };
+    } },
+
+    // ---------------------------------------------------------------- notifications
+    { method: 'get', path: '/notifications', auth: 'user', async handler({ user }) {
+      return { notifications: await repo.listNotifications(user.id, 50), unread: await repo.countUnread(user.id) };
+    } },
+    { method: 'get', path: '/notifications/unread', auth: 'user', async handler({ user }) { return { unread: await repo.countUnread(user.id) }; } },
+    { method: 'post', path: '/notifications/read', auth: 'user', async handler({ user, body }) {
+      const ids = Array.isArray(body?.ids) ? body.ids.filter((n) => Number.isInteger(n)).slice(0, 200) : null;
+      await repo.markNotificationsRead(user.id, ids);
+      return { unread: await repo.countUnread(user.id) };
+    } },
+
+    // ---------------------------------------------------------------- chat
+    { method: 'get', path: '/chat/threads', auth: 'user', async handler({ user }) { return { threads: await studio.listThreads(user) }; } },
+    { method: 'post', path: '/chat/threads', auth: 'user', async handler({ user, body }) {
+      const { serviceId } = parse({ serviceId: v.int({ min: 1, optional: true }) }, body);
+      return { status: 201, body: { thread: await studio.startThread({ user, serviceId }) } };
+    } },
+    { method: 'get', path: '/chat/threads/:id/messages', auth: 'user', async handler({ user, params, query }) {
+      const { id } = parse({ id: v.int({ min: 1 }) }, params);
+      const { after } = parse({ after: v.int({ min: 0, optional: true }) }, query);
+      return studio.readThread({ user, threadId: id, afterId: after ?? 0 });
+    } },
+    { method: 'post', path: '/chat/threads/:id/messages', auth: 'user', async handler({ user, params, body }) {
+      const { id } = parse({ id: v.int({ min: 1 }) }, params);
+      const input = parse({ body: v.string({ min: 1, max: 1000 }) }, body);
+      limit(chatLimiter, String(user.id));
+      return { status: 201, body: { message: await studio.sendMessage({ user, threadId: id, body: input.body }) } };
+    } },
   ];
 }
 
