@@ -222,4 +222,7 @@ Passwords are hashed with scrypt, logins are rate limited, tokens are signed and
 - **Notifications** (the bell, always at the top): customers are told straight away that a booking went through; staff are told what was booked and when. Reminders follow 3 days, 1 day and 30 minutes before the booking, for both sides.
 - **Pictures and videos** on a service, each with an optional caption. Videos are limited to 1 minute and 25 MB.
 - **Sign-in**: a picture check (self-hosted, with a new-picture button) and, once email is set up, a six-digit code with Confirm and a resend button.
-- Run `npm run migrate` in `backend` once after updating: it adds migrations `002_studio_features.sql` and `003_reminders_and_captions.sql`. Existing accounts are treated as email-verified.
+- Run `npm run migrate` in `backend` once after updating: it adds migrations `002_studio_features.sql`, `003_reminders_and_captions.sql` and `004_poster.sql`. Existing accounts are treated as email-verified.
+- **Poster**: one picture or video per service can be its poster. It is the only thing shown on the services list; the rest show after the customer opens the service. Without a poster the first file is the cover.
+- **Stay signed in**: customers, staff and the owner stay signed in for 30 days (restarted on each visit) until they log out.
+- **Picture check logs**: every check is written to the server log as one JSON line, `{"type":"captcha","action":"login","ok":true,"ip":"...","at":"..."}`, for a log analyzer or firewall. It covers log in, sign up, booking, saving a service, and adding a category or staff member.

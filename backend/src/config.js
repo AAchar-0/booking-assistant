@@ -31,7 +31,7 @@ export function loadConfig(env = process.env) {
     databaseUrl: env.DATABASE_URL || '',
     // In development a fixed secret is fine. In production it must be set, long and random.
     jwtSecret: env.JWT_SECRET || (production ? '' : 'development-only-secret-do-not-use-in-production'),
-    tokenTtlSeconds: toInt(env.TOKEN_TTL_HOURS, 12, 'TOKEN_TTL_HOURS') * 3600,
+    tokenTtlSeconds: toInt(env.TOKEN_TTL_HOURS, 720, 'TOKEN_TTL_HOURS') * 3600,
     // Exactly one website may call the API from a browser (for example https://aachar-0.github.io).
     allowedOrigin: (env.ALLOWED_ORIGIN || '').replace(/\/+$/, ''),
     trustProxy: env.TRUST_PROXY === 'false' ? false : 1,   // Render puts one proxy in front of the app

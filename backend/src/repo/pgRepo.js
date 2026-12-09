@@ -140,23 +140,28 @@ export function createPgRepo(databaseUrl, { ssl } = {}) {
       return r && { id: r.id, name: r.name, active: r.active, userId: r.user_id };
     },
 
-    async addMedia({ serviceId, kind, contentType = '', data = null, url = '', description = '' }) {
+    async addMedia({ serviceId, kind, contentType = '', data = null, url = '', description = '', poster = false }) {
       const r = (await q(
         `INSERT INTO service_media (service_id, kind, content_type, data, url, description, position)
          VALUES ($1, $2, $3, $4, $5, $6, (SELECT COUNT(*) FROM service_media WHERE service_id = $1)) RETURNING id, service_id, kind, content_type, url, description`,
         [serviceId, kind, contentType, data, url, description])).rows[0];
-      return { id: r.id, serviceId: r.service_id, kind: r.kind, contentType: r.content_type, url: r.url, description: r.description };
+      if (poster) await q('UPDATE service_media SET poster = (id = $1) WHERE service_id = $2', [r.id, serviceId]);
+      return { id: r.id, serviceId: r.service_id, kind: r.kind, contentType: r.content_type, url: r.url, description: r.description, poster: !!poster };
     },
     async listMedia(serviceIds) {
       if (!serviceIds.length) return [];
-      return (await q('SELECT id, service_id, kind, content_type, url, description FROM service_media WHERE service_id = ANY($1::int[]) ORDER BY position, id', [serviceIds]))
-        .rows.map((r) => ({ id: r.id, serviceId: r.service_id, kind: r.kind, contentType: r.content_type, url: r.url, description: r.description }));
+      return (await q('SELECT id, service_id, kind, content_type, url, description, poster FROM service_media WHERE service_id = ANY($1::int[]) ORDER BY poster DESC, position, id', [serviceIds]))
+        .rows.map((r) => ({ id: r.id, serviceId: r.service_id, kind: r.kind, contentType: r.content_type, url: r.url, description: r.description, poster: r.poster }));
     },
     async getMedia(id) {
       const r = (await q('SELECT * FROM service_media WHERE id = $1', [id])).rows[0];
       return r && { id: r.id, serviceId: r.service_id, kind: r.kind, contentType: r.content_type, url: r.url, data: r.data };
     },
     async deleteMedia(id) { if (!(await q('DELETE FROM service_media WHERE id = $1', [id])).rowCount) throw new RepoError('NOT_FOUND'); },
+    async setPoster(id) {
+      const done = await q('UPDATE service_media SET poster = (id = $1) WHERE service_id = (SELECT service_id FROM service_media WHERE id = $1) RETURNING id', [id]);
+      if (!done.rowCount) throw new RepoError('NOT_FOUND');
+    },
     async countMedia(serviceId) { return (await q('SELECT COUNT(*)::int AS n FROM service_media WHERE service_id = $1', [serviceId])).rows[0].n; },
     async linkStaffService(staffId, serviceId) {
       await q('INSERT INTO staff_services (staff_id, service_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [staffId, serviceId]);

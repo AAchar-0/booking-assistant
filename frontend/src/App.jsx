@@ -108,6 +108,14 @@ export default function App() {
     return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', key); };
   }, [menu]);
 
+  // Signed in (just now, or remembered from before) while on the login page: go straight on, to the page asked for or the services.
+  useEffect(() => {
+    if (ready && user && route.path === '/login') {
+      const next = route.params.next;
+      window.location.replace(`#${next && next.startsWith('/') && !next.startsWith('//') ? next : '/'}`);
+    }
+  }, [ready, user, route.path, route.params.next]);
+
   const value = useMemo(() => config, [config]);
   const isStaff = user?.role === 'ADMIN' || user?.role === 'OWNER';
   const needLogin = (path) => (user ? path : `/login?next=${encodeURIComponent(path)}`);

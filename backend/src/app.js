@@ -85,8 +85,8 @@ export function createApp({ repo, svc, studio, assistant, config, clock = () => 
       if (!isStaffRole(user)) throw forbidden('Admins only.');
       const serviceId = Number(req.params.id);
       if (!Number.isInteger(serviceId) || serviceId < 1) throw badRequest('Some fields are not valid.', { id: 'must be a whole number' });
-      const media = await studio.addUpload({ user, serviceId, data: Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0), description: typeof req.query.description === 'string' ? req.query.description : '' });
-      res.status(201).json({ media: { id: media.id, kind: media.kind, url: '', description: media.description ?? '' } });
+      const media = await studio.addUpload({ user, serviceId, data: Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0), description: typeof req.query.description === 'string' ? req.query.description : '', poster: req.query.poster === '1' });
+      res.status(201).json({ media: { id: media.id, kind: media.kind, url: '', description: media.description ?? '', poster: !!media.poster } });
     } catch (e) { next(e); }
   });
 

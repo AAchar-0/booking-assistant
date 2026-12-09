@@ -93,14 +93,20 @@ export function createMemoryRepo({ clock = () => Date.now() } = {}) {
     async findStaffByUserId(userId) { return clone(staff.find((s) => s.userId === userId)); },
 
     // ---- pictures and videos of a service
-    async addMedia({ serviceId, kind, contentType = '', data = null, url = '', description = '' }) {
+    async addMedia({ serviceId, kind, contentType = '', data = null, url = '', description = '', poster = false }) {
       const position = media.filter((m) => m.serviceId === serviceId).length;
-      const m = { id: nextId.media++, serviceId, kind, contentType, data: data ? Buffer.from(data) : null, url, description, position };
-      media.push(m); return clone({ ...m, data: undefined });
+      const m = { id: nextId.media++, serviceId, kind, contentType, data: data ? Buffer.from(data) : null, url, description, poster: false, position };
+      media.push(m);
+      if (poster) for (const x of media) if (x.serviceId === serviceId) x.poster = x.id === m.id;
+      return clone({ ...m, data: undefined });
     },
     async listMedia(serviceIds) {
-      return media.filter((m) => serviceIds.includes(m.serviceId)).sort((a, b) => a.position - b.position || a.id - b.id)
-        .map((m) => ({ id: m.id, serviceId: m.serviceId, kind: m.kind, contentType: m.contentType, url: m.url, description: m.description ?? '' }));
+      return media.filter((m) => serviceIds.includes(m.serviceId)).sort((a, b) => Number(b.poster) - Number(a.poster) || a.position - b.position || a.id - b.id)
+        .map((m) => ({ id: m.id, serviceId: m.serviceId, kind: m.kind, contentType: m.contentType, url: m.url, description: m.description ?? '', poster: !!m.poster }));
+    },
+    async setPoster(id) {
+      const m = media.find((x) => x.id === id); if (!m) throw new RepoError('NOT_FOUND');
+      for (const x of media) if (x.serviceId === m.serviceId) x.poster = x.id === id;
     },
     async getMedia(id) { const m = media.find((x) => x.id === id); return m && { ...m, data: m.data ? Buffer.from(m.data) : null }; },
     async deleteMedia(id) { const i = media.findIndex((m) => m.id === id); if (i < 0) throw new RepoError('NOT_FOUND'); media.splice(i, 1); },

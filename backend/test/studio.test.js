@@ -25,7 +25,11 @@ before(async () => {
 });
 after(() => server.close());
 
-async function call(method, path, { body, token, raw, type } = {}) {
+// The save buttons need the picture check too, so these calls get a solved one unless a test says otherwise.
+const GUARDED = [['POST', /^\/bookings$/], ['POST', /^\/admin\/services$/], ['PATCH', /^\/admin\/services\/\d+$/], ['POST', /^\/owner\/categories$/], ['POST', /^\/owner\/admins$/]];
+async function call(method, path, { body, token, raw, type, plain } = {}) {
+  if (!plain && body && !body.captchaId && GUARDED.some(([m, re]) => m === method && re.test(path))
+      && !(method === 'PATCH' && Object.keys(body).every((k) => k === 'active'))) body = { ...body, ...(await solved()) };
   const res = await fetch(base + path, {
     method, headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(raw ? { 'content-type': type } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) },
     body: raw ?? (body ? JSON.stringify(body) : undefined),
@@ -300,4 +304,29 @@ test('reminders: 3 days, 1 day and 30 minutes before, once each, polite for cust
   world.state.now = start - 10 * 60_000;
   await world.svc.sendDueReminders(cust);
   assert.deepEqual((await titles(cust)).map((n) => n.title).sort(), ['Starts in 1 day', 'Starts in 3 days', 'Starts in 30 minutes']);
+});
+
+test('a poster is shown first and can be changed', async () => {
+  const host = await staffToken('ADMIN', 'host10@example.com', 'Pia Poster');
+  const svc = (await call('POST', '/admin/services', { token: host.token, body: { name: 'Poster service', priceCents: 1000 } })).json.service;
+  const png = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(64)]);
+  const put = async (query) => (await (await fetch(`${base}/admin/services/${svc.id}/media${query}`, { method: 'POST', headers: { Authorization: `Bearer ${host.token}`, 'Content-Type': 'application/octet-stream' }, body: png })).json()).media;
+  const a = await put('');
+  const b = await put('?poster=1');
+  let list = (await call('GET', '/services')).json.services.find((x) => x.id === svc.id).media;
+  assert.equal(list[0].id, b.id);
+  assert.equal(list[0].poster, true);
+  assert.equal((await call('POST', `/admin/media/${a.id}/poster`, { token: host.token })).status, 200);
+  list = (await call('GET', '/services')).json.services.find((x) => x.id === svc.id).media;
+  assert.deepEqual(list.map((m) => [m.id, m.poster]), [[a.id, true], [b.id, false]]);
+});
+
+test('save buttons are refused without the picture check, but Hide and Show are not', async () => {
+  const host = await staffToken('ADMIN', 'host11@example.com', 'Sam Saver');
+  const refused = await call('POST', '/admin/services', { token: host.token, body: { name: 'No check', priceCents: 100 }, plain: true });
+  assert.equal(refused.status, 400);
+  assert.equal(refused.json.error.code, 'CAPTCHA');
+  const made = (await call('POST', '/admin/services', { token: host.token, body: { name: 'With check', priceCents: 100 } })).json.service;
+  assert.equal((await call('PATCH', `/admin/services/${made.id}`, { token: host.token, body: { active: false } })).status, 200);
+  assert.equal((await call('PATCH', `/admin/services/${made.id}`, { token: host.token, body: { name: 'Edited' }, plain: true })).status, 400);
 });

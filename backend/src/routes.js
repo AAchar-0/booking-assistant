@@ -30,11 +30,12 @@ export function buildRoutes({ repo, svc, studio, assistant, config, clock = () =
   const publicUser = (u) => ({ id: u.id, email: u.email, fullName: u.fullName, role: u.role });
 
   // ---- sign-in checks: a picture puzzle first, then (when email is set up) a six-digit code.
-  const requireCaptcha = (body) => {
+  // Every check is written as one JSON line ({"type":"captcha","action":...,"ok":...,"ip":...}) so a log analyzer or firewall can read it.
+  const requireCaptcha = (body, action = 'unknown', ip = '') => {
     if (!config.signIn.captcha) return;
-    if (!captcha.check(body?.captchaId, body?.captchaAnswer)) {
-      throw new HttpError(400, 'CAPTCHA', 'The letters in the picture did not match. Please try the new picture.');
-    }
+    const ok = captcha.check(body?.captchaId, body?.captchaAnswer);
+    console.log(JSON.stringify({ type: 'captcha', action, ok, ip, at: new Date(clock()).toISOString() }));
+    if (!ok) throw new HttpError(400, 'CAPTCHA', 'The letters in the picture did not match. Please try the new picture.');
   };
   const codeHash = (userId, code) => createHmac('sha256', config.jwtSecret).update(`code|${userId}|${code}`).digest('base64url');
   const challengeId = (codeId, userId) => `${codeId}.${createHmac('sha256', config.jwtSecret).update(`challenge|${codeId}|${userId}`).digest('base64url')}`;
@@ -83,7 +84,7 @@ export function buildRoutes({ repo, svc, studio, assistant, config, clock = () =
 
     { method: 'post', path: '/auth/register', auth: 'none', async handler({ body, ip }) {
       limit(registerLimiter, ip);
-      requireCaptcha(body);
+      requireCaptcha(body, 'register', ip);
       const input = parse({
         email: v.email(), fullName: v.string({ min: 1, max: 100 }), password: v.string({ min: 10, max: 128, trim: false }),
       }, body);
@@ -108,7 +109,7 @@ export function buildRoutes({ repo, svc, studio, assistant, config, clock = () =
     { method: 'post', path: '/auth/login', auth: 'none', async handler({ body, ip }) {
       const input = parse({ email: v.email(), password: v.string({ min: 1, max: 128, trim: false }) }, body);
       limit(loginLimiter, `${ip}|${input.email}`);
-      requireCaptcha(body);
+      requireCaptcha(body, 'login', ip);
       const user = await repo.findUserByEmail(input.email);
       // Always do one password check, even for unknown emails, so timing does not reveal which emails exist.
       const ok = await verifyPassword(input.password, user ? user.passwordHash : await dummyHashPromise);
@@ -146,7 +147,8 @@ export function buildRoutes({ repo, svc, studio, assistant, config, clock = () =
       return { status: 202, body: await sendCode(user) };
     } },
 
-    { method: 'get', path: '/me', auth: 'user', async handler({ user }) { return { user: publicUser(user) }; } },
+    // A fresh token on every visit keeps a returning person signed in (the 30 days start again each time).
+    { method: 'get', path: '/me', auth: 'user', async handler({ user }) { return { user: publicUser(user), token: issueToken(user) }; } },
 
     // ---------------------------------------------------------------- public catalogue
     { method: 'get', path: '/services', auth: 'none', async handler() {
@@ -163,7 +165,8 @@ export function buildRoutes({ repo, svc, studio, assistant, config, clock = () =
     } },
 
     // ---------------------------------------------------------------- bookings
-    { method: 'post', path: '/bookings', auth: 'user', async handler({ user, body }) {
+    { method: 'post', path: '/bookings', auth: 'user', async handler({ user, body, ip }) {
+      requireCaptcha(body, 'booking', ip);
       const input = parse({
         serviceId: v.int({ min: 1 }), startsAt: v.instant(), staffId: v.int({ min: 1, optional: true }),
         notes: v.string({ max: 500, optional: true }), via: v.oneOf(['WEB', 'ASSISTANT'], { optional: true }),
@@ -208,7 +211,8 @@ export function buildRoutes({ repo, svc, studio, assistant, config, clock = () =
       return { services: await studio.catalog({ includeInactive: true, onlyCreatedBy: user.role === 'OWNER' ? undefined : user.id }), categories: await studio.listCategories() };
     } },
 
-    { method: 'post', path: '/admin/services', auth: 'admin', async handler({ user, body }) {
+    { method: 'post', path: '/admin/services', auth: 'admin', async handler({ user, body, ip }) {
+      requireCaptcha(body, 'save-service', ip);
       const input = parse({
         name: v.string({ min: 1, max: 100 }), description: v.string({ max: 500, optional: true }),
         durationMinutes: v.int({ min: 5, max: 480, optional: true }), priceCents: v.int({ min: 0, max: 100_000_000 }),
@@ -226,8 +230,10 @@ export function buildRoutes({ repo, svc, studio, assistant, config, clock = () =
       return { status: 201, body: { service } };
     } },
 
-    { method: 'patch', path: '/admin/services/:id', auth: 'admin', async handler({ user, params, body }) {
+    { method: 'patch', path: '/admin/services/:id', auth: 'admin', async handler({ user, params, body, ip }) {
       const { id } = parse({ id: v.int({ min: 1 }) }, params);
+      // Hide and Show only flip one switch; a real edit needs the picture check like the other save buttons.
+      if (!(body && Object.keys(body).every((k) => k === 'active'))) requireCaptcha(body, 'save-service', ip);
       await studio.mayEditService(user, id);
       const changes = parse({
         name: v.string({ min: 1, max: 100, optional: true }), description: v.string({ max: 500, optional: true }),
@@ -251,6 +257,11 @@ export function buildRoutes({ repo, svc, studio, assistant, config, clock = () =
       if (!url) throw new HttpError(400, 'VALIDATION', 'Some fields are not valid.', { url: 'is required' });
       return { status: 201, body: { media: await studio.addVideoLink({ user, serviceId: id, url }) } };
     } },
+    { method: 'post', path: '/admin/media/:id/poster', auth: 'admin', async handler({ user, params }) {
+      const { id } = parse({ id: v.int({ min: 1 }) }, params);
+      await studio.makePoster({ user, mediaId: id });
+      return { ok: true };
+    } },
     { method: 'delete', path: '/admin/media/:id', auth: 'admin', async handler({ user, params }) {
       const { id } = parse({ id: v.int({ min: 1 }) }, params);
       await studio.removeMedia({ user, mediaId: id });
@@ -258,7 +269,8 @@ export function buildRoutes({ repo, svc, studio, assistant, config, clock = () =
     } },
 
     // ---------------------------------------------------------------- owner only
-    { method: 'post', path: '/owner/categories', auth: 'owner', async handler({ body }) {
+    { method: 'post', path: '/owner/categories', auth: 'owner', async handler({ body, ip }) {
+      requireCaptcha(body, 'add-category', ip);
       const input = parse({ name: v.string({ min: 1, max: 60 }), icon: v.oneOf(ICONS) }, body);
       return { status: 201, body: { category: await studio.createCategory(input) } };
     } },
@@ -268,7 +280,8 @@ export function buildRoutes({ repo, svc, studio, assistant, config, clock = () =
       return { ok: true };
     } },
     { method: 'get', path: '/owner/admins', auth: 'owner', async handler() { return { admins: await studio.listAdmins() }; } },
-    { method: 'post', path: '/owner/admins', auth: 'owner', async handler({ body }) {
+    { method: 'post', path: '/owner/admins', auth: 'owner', async handler({ body, ip }) {
+      requireCaptcha(body, 'add-staff', ip);
       const { email } = parse({ email: v.email() }, body);
       return { status: 201, body: { admin: await studio.makeAdmin({ email }) } };
     } },

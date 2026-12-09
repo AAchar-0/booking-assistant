@@ -1,20 +1,18 @@
 // Log in or create an account. Steps: details and the picture check, then (when the studio has email set up) a six-digit code.
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
-import { useConfig } from '../context.js';
 import { Notice, errorText } from '../ui.jsx';
 import Icon from '../icons.jsx';
 import { PasswordField, StatusButton, useStatus } from '../components/Controls.jsx';
+import CaptchaField, { useCaptcha } from '../components/CaptchaField.jsx';
 
 export default function AuthPage({ next }) {
-  const config = useConfig();
   const { user, login, register, verify } = useAuth();
   const [resendStatus, runResend] = useStatus();
   const [mode, setMode] = useState('login');
   const [form, setForm] = useState({ email: '', fullName: '', password: '' });
-  const [captcha, setCaptcha] = useState(null);          // { id, svg }
-  const [answer, setAnswer] = useState('');
+  const captcha = useCaptcha();
   const [challenge, setChallenge] = useState(null);      // set when a code was emailed
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
@@ -22,13 +20,6 @@ export default function AuthPage({ next }) {
   const [wait, setWait] = useState(0);
   const set = (field) => (e) => setForm({ ...form, [field]: e.target.value });
 
-  // "New picture": every picture works once, so a wrong guess always needs a fresh one.
-  const newCaptcha = useCallback(() => {
-    if (!config.captcha) return;
-    setAnswer('');
-    api('/auth/captcha').then(setCaptcha).catch((e) => setError(errorText(e)));
-  }, [config.captcha]);
-  useEffect(newCaptcha, [newCaptcha]);
   useEffect(() => { if (wait <= 0) return undefined; const t = setTimeout(() => setWait(wait - 1), 1000); return () => clearTimeout(t); }, [wait]);
 
   const finish = () => {
@@ -42,11 +33,10 @@ export default function AuthPage({ next }) {
   async function submit(e) {
     e.preventDefault();
     setBusy(true); setError('');
-    const proof = config.captcha ? { captchaId: captcha?.id, captchaAnswer: answer.trim() } : {};
-    try {
-      const r = mode === 'login' ? await login(form.email, form.password, proof) : await register(form.email, form.fullName, form.password, proof);
+        try {
+      const r = mode === 'login' ? await login(form.email, form.password, captcha.proof) : await register(form.email, form.fullName, form.password, captcha.proof);
       if (r.challenge) { setChallenge(r.challenge); setWait(r.challenge.resendAfterSeconds ?? 60); } else finish();
-    } catch (err) { setError(errorText(err)); newCaptcha(); }
+    } catch (err) { setError(errorText(err)); captcha.refresh(); }
     finally { setBusy(false); }
   }
 
@@ -64,6 +54,8 @@ export default function AuthPage({ next }) {
     catch (err) { setError(errorText(err)); return false; }
   });
 
+  if (user) return <p className="notice notice-info" role="status">Signed in. Taking you to the services...</p>;
+
   if (challenge) {
     return (
       <section className="narrow">
@@ -80,7 +72,7 @@ export default function AuthPage({ next }) {
             <StatusButton type="button" className="button alt" status={resendStatus} disabled={wait > 0} onClick={resend} label={wait > 0 ? `New code in ${wait}s` : 'Send a new code'} busyText="Sending..." doneText="Code sent" />
           </div>
         </form>
-        <p><button type="button" className="link-button" onClick={() => { setChallenge(null); setCode(''); setError(''); newCaptcha(); }}>Back</button></p>
+        <p><button type="button" className="link-button" onClick={() => { setChallenge(null); setCode(''); setError(''); captcha.refresh(); }}>Back</button></p>
       </section>
     );
   }
@@ -99,22 +91,13 @@ export default function AuthPage({ next }) {
         </label>
         <PasswordField label="Password" hint={mode === 'register' ? <span className="muted">(at least 10 characters)</span> : null}
           minLength={mode === 'register' ? 10 : 1} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={form.password} onChange={set('password')} />
-        {config.captcha && (
-          <div className="captcha">
-            <span className="field-label">Type the letters you see</span>
-            <div className="captcha-row">
-              {captcha ? <img className="captcha-image" alt="Picture with letters" width="160" height="60" src={`data:image/svg+xml;utf8,${encodeURIComponent(captcha.svg)}`} /> : <span className="muted">Loading picture...</span>}
-              <button type="button" className="icon-button" aria-label="Show a new picture" onClick={newCaptcha}><Icon name="refresh" size={20} /></button>
-            </div>
-            <input required autoComplete="off" autoCapitalize="none" spellCheck="false" maxLength="8" value={answer} onChange={(e) => setAnswer(e.target.value)} aria-label="Letters in the picture" />
-          </div>
-        )}
+        <CaptchaField captcha={captcha} />
         <Notice kind="error">{error}</Notice>
-        <button type="submit" className="button" disabled={busy || (config.captcha && !captcha)}>{busy ? 'Please wait...' : mode === 'login' ? 'Log in' : 'Create account'}</button>
+        <button type="submit" className="button" disabled={busy || !captcha.ready}>{busy ? 'Please wait...' : mode === 'login' ? 'Log in' : 'Create account'}</button>
       </form>
       <p>
         {mode === 'login' ? 'New here? ' : 'Already have an account? '}
-        <button type="button" className="link-button" onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setError(''); newCaptcha(); }}>
+        <button type="button" className="link-button" onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setError(''); captcha.refresh(); }}>
           {mode === 'login' ? 'Create an account' : 'Log in'}
         </button>
       </p>

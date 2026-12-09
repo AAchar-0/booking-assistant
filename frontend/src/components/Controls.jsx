@@ -107,7 +107,7 @@ export function useStatus(ms = 2200) {
 /** A button that tells you its result: label, then busyText, then doneText with a tick. */
 export function StatusButton({ status, label, busyText = 'Please wait...', doneText = 'Done', icon, className = 'button', ...rest }) {
   return (
-    <button className={`${className}${status === 'done' ? ' is-done' : ''}`} disabled={status === 'busy' || rest.disabled} aria-live="polite" {...rest}>
+    <button {...rest} className={`${className}${status === 'done' ? ' is-done' : ''}`} disabled={status === 'busy' || rest.disabled} aria-live="polite">
       {status === 'done' ? <Icon name="check" size={18} /> : icon ? <Icon name={icon} size={18} /> : null}
       <span>{status === 'busy' ? busyText : status === 'done' ? doneText : label}</span>
     </button>

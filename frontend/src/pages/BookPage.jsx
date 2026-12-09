@@ -9,6 +9,7 @@ import { DateField, Select } from '../components/Controls.jsx';
 import { MediaStrip } from '../components/ServiceCard.jsx';
 import BookingDetail from '../components/BookingDetail.jsx';
 import { refreshNotes } from '../context.js';
+import CaptchaField, { useCaptcha } from '../components/CaptchaField.jsx';
 
 export default function BookPage({ params, onBooked }) {
   const config = useConfig();
@@ -22,6 +23,7 @@ export default function BookPage({ params, onBooked }) {
   const [error, setError] = useState('');
   const [done, setDone] = useState(null);
   const [busy, setBusy] = useState(false);
+  const captcha = useCaptcha();
 
   useEffect(() => { api('/services').then((r) => setServices(r.services)).catch((e) => setError(errorText(e))); }, []);
 
@@ -41,12 +43,12 @@ export default function BookPage({ params, onBooked }) {
   async function confirm() {
     setBusy(true); setError('');
     try {
-      const r = await api('/bookings', { method: 'POST', body: { serviceId, startsAt: chosen.startsAt, notes: notes || undefined } });
+      const r = await api('/bookings', { method: 'POST', body: { serviceId, startsAt: chosen.startsAt, notes: notes || undefined, ...captcha.proof } });
       setDone(r.booking); onBooked?.(); refreshNotes();
     } catch (e) {
       setError(errorText(e));
       if (e.status === 409) { setChosen(null); setSlots(null); api(`/availability?serviceId=${serviceId}&date=${date}`).then((r) => setSlots(r.slots)); }   // refresh the times
-    } finally { setBusy(false); }
+    } finally { setBusy(false); captcha.refresh(); }
   }
 
   if (done) {
@@ -97,7 +99,8 @@ export default function BookPage({ params, onBooked }) {
               <label>Note for the studio (optional, please no sensitive personal details)
                 <textarea rows="2" maxLength="500" value={notes} onChange={(e) => setNotes(e.target.value)} />
               </label>
-              <button type="button" className="button" disabled={busy} onClick={confirm}>{busy ? 'Booking...' : 'Confirm booking'}</button>
+              <CaptchaField captcha={captcha} />
+              <button type="button" className="button" disabled={busy || !captcha.ready || (captcha.enabled && !captcha.answer.trim())} onClick={confirm}>{busy ? 'Booking...' : 'Confirm booking'}</button>
             </>
           )}
         </div>

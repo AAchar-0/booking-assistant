@@ -21,6 +21,7 @@ export function MediaStrip({ media }) {
 }
 
 export default function ServiceCard({ service: s }) {
+  const cover = (s.media ?? []).find((m) => m.kind === 'IMAGE' || m.kind === 'VIDEO');
   const { user } = useAuth();
   async function ask() {
     if (!user) { go('/login', { next: `/chat?service=${s.id}` }); return; }
@@ -28,7 +29,11 @@ export default function ServiceCard({ service: s }) {
   }
   return (
     <li className="card service">
-      <MediaStrip media={s.media} />
+      {cover && (
+        <div className="cover">
+          {cover.kind === 'IMAGE' ? <img src={mediaUrl(cover.id)} alt={cover.description || s.name} loading="lazy" /> : <video src={mediaUrl(cover.id)} muted loop playsInline preload="metadata" />}
+        </div>
+      )}
       <h2>{s.name}</h2>
       {s.description && <p>{s.description}</p>}
       <p className="muted">{s.showMinutes ? `${s.durationMinutes} minutes · ` : ''}{formatMoney(s.priceCents, s.currency)}</p>

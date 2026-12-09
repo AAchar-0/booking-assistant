@@ -113,7 +113,7 @@ export function createStudioService({ repo, config }) {
       const files = await repo.listMedia(services.map((s) => s.id));
       return services.map((s) => ({
         ...s, createdBy: undefined,
-        media: files.filter((m) => m.serviceId === s.id).map((m) => ({ id: m.id, kind: m.kind, url: m.kind === 'VIDEO_LINK' ? m.url : '', description: m.description ?? '' })),
+        media: files.filter((m) => m.serviceId === s.id).map((m) => ({ id: m.id, kind: m.kind, url: m.kind === 'VIDEO_LINK' ? m.url : '', description: m.description ?? '', poster: !!m.poster })),
       }));
     },
 
@@ -129,7 +129,7 @@ export function createStudioService({ repo, config }) {
     },
 
     // ---- media
-    async addUpload({ user, serviceId, data, description = '' }) {
+    async addUpload({ user, serviceId, data, description = '', poster = false }) {
       await mayEditService(user, serviceId);
       if (!Buffer.isBuffer(data) || data.length === 0) throw badRequest('Send the file itself as the request body.');
       const found = sniff(data);
@@ -143,12 +143,18 @@ export function createStudioService({ repo, config }) {
         }
       }
       if ((await repo.countMedia(serviceId)) >= LIMITS.perService) throw conflict('TOO_MANY_FILES', `A service can have at most ${LIMITS.perService} pictures and videos.`);
-      return repo.addMedia({ serviceId, kind: found.kind, contentType: found.type, data, description: String(description).trim().slice(0, 200) });
+      return repo.addMedia({ serviceId, kind: found.kind, contentType: found.type, data, description: String(description).trim().slice(0, 200), poster: !!poster });
     },
     async addVideoLink({ user, serviceId, url }) {
       await mayEditService(user, serviceId);
       if ((await repo.countMedia(serviceId)) >= LIMITS.perService) throw conflict('TOO_MANY_FILES', `A service can have at most ${LIMITS.perService} pictures and videos.`);
       return repo.addMedia({ serviceId, kind: 'VIDEO_LINK', url });
+    },
+    async makePoster({ user, mediaId }) {
+      const m = await repo.getMedia(mediaId);
+      if (!m) throw notFound('File not found.');
+      await mayEditService(user, m.serviceId);
+      await repo.setPoster(mediaId);
     },
     async removeMedia({ user, mediaId }) {
       const m = await repo.getMedia(mediaId);

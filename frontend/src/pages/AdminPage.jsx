@@ -6,6 +6,7 @@ import { useAuth } from '../auth.jsx';
 import { addDays, formatDateTime, formatMoney } from '../format.js';
 import { Notice, Spinner, errorText } from '../ui.jsx';
 import { DateField, Select, StatusButton, useStatus } from '../components/Controls.jsx';
+import CaptchaField, { useCaptcha } from '../components/CaptchaField.jsx';
 import ServiceEditor from '../components/ServiceEditor.jsx';
 import { BookingsCalendar } from './CalendarPage.jsx';
 import { refreshNotes } from '../context.js';
@@ -117,6 +118,8 @@ function Team() {
   const [icon, setIcon] = useState('none');
   const [email, setEmail] = useState('');
   const [error, setError] = useState('');
+  const capCat = useCaptcha();
+  const capStaff = useCaptcha();
   const [catStatus, runCat] = useStatus();
   const [staffStatus, runStaff] = useStatus();
   const load = useCallback(() => {
@@ -135,9 +138,10 @@ function Team() {
             <button type="button" className="icon-button small" aria-label={`Delete ${c.name}`} onClick={() => run(() => api(`/owner/categories/${c.id}`, { method: 'DELETE' }))}><Icon name="close" size={16} /></button></li>
         ))}
       </ul>
-      <form className="form-row" onSubmit={(e) => { e.preventDefault(); runCat(() => run(async () => { await api('/owner/categories', { method: 'POST', body: { name, icon } }); setName(''); })); }}>
+      <form className="form-row" onSubmit={(e) => { e.preventDefault(); runCat(() => run(async () => { await api('/owner/categories', { method: 'POST', body: { name, icon, ...capCat.proof } }); setName(''); })).finally(capCat.refresh); }}>
         <label>New category <input required maxLength="60" value={name} onChange={(e) => setName(e.target.value)} /></label>
         <Select label="Icon" value={icon} onChange={setIcon} options={CATEGORY_ICONS.map((i) => ({ value: i, label: iconLabel(i), icon: i === 'none' ? undefined : i }))} />
+        <CaptchaField captcha={capCat} />
         <StatusButton type="submit" status={catStatus} label="Add category" busyText="Adding..." doneText="Added" />
       </form>
       <h2>Staff</h2>
@@ -148,8 +152,9 @@ function Team() {
             {a.role !== 'OWNER' && <button type="button" className="icon-button small" aria-label={`Remove ${a.fullName}`} onClick={() => run(() => api(`/owner/admins/${a.id}`, { method: 'DELETE' }))}><Icon name="close" size={16} /></button>}</li>
         ))}
       </ul>
-      <form className="form-row" onSubmit={(e) => { e.preventDefault(); runStaff(() => run(async () => { await api('/owner/admins', { method: 'POST', body: { email } }); setEmail(''); })); }}>
+      <form className="form-row" onSubmit={(e) => { e.preventDefault(); runStaff(() => run(async () => { await api('/owner/admins', { method: 'POST', body: { email, ...capStaff.proof } }); setEmail(''); })).finally(capStaff.refresh); }}>
         <label>Email of the new staff member <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></label>
+        <CaptchaField captcha={capStaff} />
         <StatusButton type="submit" status={staffStatus} label="Make staff" busyText="Working..." doneText="Staff added" />
       </form>
     </>

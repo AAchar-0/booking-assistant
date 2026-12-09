@@ -83,7 +83,7 @@ a { color: var(--accent); }
 .page-end { margin-top: auto; }
 .bottom-block { display: flex; flex-direction: column; align-items: center; gap: .35rem; padding: .3rem 0 .3rem; }
 .bottom-buttons { display: flex; justify-content: center; gap: .5rem; }
-.chip-button { display: inline-flex; align-items: center; justify-content: center; gap: .3rem; height: 1.9rem; min-width: 4.4rem; padding: 0 .65rem; font: inherit; font-size: .72rem; font-weight: 600; background: color-mix(in srgb, var(--brand) 82%, transparent); color: var(--brand-ink); border: 0; border-radius: 14px; cursor: pointer; }
+.chip-button { display: inline-flex; align-items: center; justify-content: center; gap: .3rem; height: 1.9rem; min-width: 4.4rem; padding: 0 .65rem; font: inherit; font-size: .72rem; font-weight: 600; background: color-mix(in srgb, var(--brand) 92%, transparent); color: var(--brand-ink); border: 0; border-radius: 14px; cursor: pointer; }
 @media (max-width: 799px) {
   /* Phones: the three buttons, the search bar and the footer stay fixed at the bottom while the page scrolls under them. */
   .page-end { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; margin: 0; background: none; }
@@ -92,7 +92,9 @@ a { color: var(--accent); }
 }
 .searchbox { position: relative; }
 .mobile-search { width: 80%; }
-.mobile-search input { min-height: 2rem; padding-block: .2rem; font-size: .85rem; border-radius: 10px; }
+.mobile-search input { min-height: 2rem; padding-block: .2rem; font-size: .85rem; border-radius: 10px; background: var(--panel); border: 2px solid var(--accent); box-shadow: 0 1px 6px rgba(0,0,0,.25); }
+.mobile-search input::placeholder { color: var(--ink); opacity: .7; }
+.mobile-search .search-icon { color: var(--accent); }
 .mobile-search .search-icon { width: 17px; height: 17px; }
 .searchbox input { width: 100%; padding-left: 2.4rem; margin: 0; }
 .searchbox .search-icon { position: absolute; left: .7rem; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
@@ -227,3 +229,21 @@ td.actions { white-space: nowrap; display: flex; gap: .4rem; }
 .button.is-done { background: var(--ok); color: #fff; }
 .staged input { width: 100%; }
 .media-list li.staged { max-width: 11rem; }
+
+.cover { margin: -.25rem -.35rem .6rem; }
+.cover img, .cover video { display: block; width: 100%; height: 100%; max-height: 260px; object-fit: cover; border-radius: 8px; background: var(--line); }
+.poster-note { padding: .5rem .7rem; border-radius: 8px; background: color-mix(in srgb, var(--brand) 45%, transparent); color: var(--ink); font-size: .88rem; }
+.cover-tag { display: inline-block; font-size: .72rem; font-weight: 700; padding: .05rem .45rem; border-radius: 6px; background: var(--brand); color: var(--brand-ink); }
+
+/* Phones: services sit in two columns; a card is almost half the screen high, and the cover picture takes most of it. */
+@media (max-width: 799px) {
+  .cards:not(.tiles) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
+  .card.service { padding: .5rem; }
+  .card.service:has(.cover) { min-height: 44vh; min-height: 44dvh; }
+  .card.service .cover { flex: 1 1 auto; min-height: 22dvh; margin: 0 0 .4rem; }
+  .card.service .cover img, .card.service .cover video { height: 100%; max-height: none; min-height: 22dvh; }
+  .card.service h2 { font-size: .95rem; margin: 0 0 .15rem; }
+  .card.service p { font-size: .8rem; margin: .1rem 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .card.service .btn-row { flex-direction: column; align-items: stretch; gap: .3rem; }
+  .card.service .btn-row .button { width: 100%; min-height: 1.9rem; padding: .2rem .4rem; font-size: .78rem; }
+}

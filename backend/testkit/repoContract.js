@@ -121,12 +121,15 @@ export function runRepoContract(label, makeRepo, { skip = false } = {}) {
     await repo.addMedia({ serviceId: s.id, kind: 'VIDEO_LINK', url: 'https://v.example.com' });
     const captioned = await repo.addMedia({ serviceId: s.id, kind: 'IMAGE', contentType: 'image/png', data: Buffer.from('x'), description: 'Front desk' });
     assert.equal(captioned.description, 'Front desk');
+    await repo.setPoster(captioned.id);
+    assert.deepEqual((await repo.listMedia([s.id])).map((m) => m.id)[0], captioned.id, 'the poster comes first');
+    await assert.rejects(repo.setPoster(999999), (e) => e.code === 'NOT_FOUND');
     assert.equal((await repo.listMedia([s.id])).find((m) => m.id === captioned.id).description, 'Front desk');
     assert.ok(await repo.addNotification({ userId: boss.id, kind: 'REMINDER', title: 'a', key: 'k1' }));
     assert.equal(await repo.addNotification({ userId: boss.id, kind: 'REMINDER', title: 'a', key: 'k1' }), null, 'same key is stored once');
     assert.equal(await repo.countMedia(s.id), 3);
     assert.deepEqual([...(await repo.getMedia(m1.id)).data], [1, 2, 3]);
-    assert.deepEqual((await repo.listMedia([s.id])).map((m) => m.kind), ['IMAGE', 'VIDEO_LINK', 'IMAGE']);
+    assert.deepEqual((await repo.listMedia([s.id])).map((m) => m.kind), ['IMAGE', 'IMAGE', 'VIDEO_LINK']);
     await repo.deleteMedia(m1.id);
     await assert.rejects(repo.deleteMedia(m1.id), (e) => e.code === 'NOT_FOUND');
     await repo.deleteCategory(cat.id);

@@ -9,9 +9,23 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [ready, setReady] = useState(!getToken());     // if there is no token there is nothing to check
 
+  // A returning visitor stays signed in. The server hands back a fresh token each visit, so the 30 days start again.
+  // If the server is still waking up (free hosting) the saved sign-in is kept and we try again; only a refusal signs the person out.
   useEffect(() => {
-    if (!getToken()) return;
-    api('/me').then((r) => setUser(r.user)).catch(() => setUser(null)).finally(() => setReady(true));
+    if (!getToken()) return undefined;
+    let cancelled = false; let tries = 0;
+    const check = () => api('/me').then((r) => {
+      if (cancelled) return;
+      if (r.token) setToken(r.token);
+      setUser(r.user); setReady(true);
+    }).catch((e) => {
+      if (cancelled) return;
+      if (e.status === 401 || e.status === 403) { setToken(null); setUser(null); setReady(true); return; }
+      tries += 1;
+      if (tries < 25) setTimeout(check, 3000); else setReady(true);
+    });
+    check();
+    return () => { cancelled = true; };
   }, []);
 
   // Returns { challenge } when the server wants an emailed code next, or the user when sign-in is complete.
