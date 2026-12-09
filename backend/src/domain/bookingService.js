@@ -64,6 +64,22 @@ export function createBookingService({ repo, config, clock = () => Date.now() })
     }
   }
 
+  // ---- reminders: 3 days, 1 day and 30 minutes before a booking. Sent when the person's app next asks for notifications
+  // (so no background timer is needed on sleeping free hosting). Only the latest stage that applies is sent, and a stage is skipped
+  // when the booking was made after it had already passed. Each reminder has a key so it is never sent twice.
+  const STAGES = [
+    { id: '30m', ms: 30 * 60 * 1000, left: '30 minutes', when: 'in 30 minutes' },
+    { id: '1d', ms: 24 * HOUR, left: '1 day', when: 'tomorrow' },
+    { id: '3d', ms: 72 * HOUR, left: '3 days', when: 'in 3 days' },
+  ];
+  const stageFor = (b, now) => {
+    const toGo = Date.parse(b.startsAt) - now;
+    if (toGo <= 0) return null;
+    const stage = STAGES.find((x) => toGo <= x.ms);
+    if (!stage) return null;
+    return Date.parse(b.createdAt) < Date.parse(b.startsAt) - stage.ms ? stage : null;
+  };
+
   // The service's own button (text and link) goes with the booking, so the customer sees it on the booking view.
   async function withLink(presented) {
     const s = await repo.getService(presented.serviceId);
@@ -72,6 +88,30 @@ export function createBookingService({ repo, config, clock = () => Date.now() })
 
   return {
     presentBooking,
+
+    /** Creates any reminders that are due for this person. Safe to call often. */
+    async sendDueReminders(user) {
+      try {
+        const now = clock();
+        let mine = [];
+        let asStaff = false;
+        if (user.role === 'CUSTOMER') mine = await repo.listBookingsForCustomer(user.id);
+        else {
+          const staff = await repo.findStaffByUserId(user.id);
+          if (staff) { asStaff = true; mine = await repo.listBookings({ fromMs: now, toMs: now + 73 * HOUR, status: 'CONFIRMED', staffIds: [staff.id] }); }
+        }
+        for (const b of mine) {
+          if (b.status !== 'CONFIRMED') continue;
+          const stage = stageFor(b, now);
+          if (!stage) continue;
+          const what = describe(b);
+          await repo.addNotification(asStaff
+            ? { userId: user.id, kind: 'REMINDER', title: `Starts in ${stage.left}`, body: `${b.customerName ?? 'A customer'} booked you for ${what}.`, bookingId: b.id, key: `remind-${b.id}-${stage.id}` }
+            : { userId: user.id, kind: 'REMINDER', title: `Starts in ${stage.left}`,
+                body: `A friendly reminder: your ${what} is ${stage.when}. We look forward to seeing you.`, bookingId: b.id, key: `remind-${b.id}-${stage.id}` });
+        }
+      } catch (e) { console.error('Could not create reminders:', e.message); }
+    },
 
     async listServices() {
       return repo.listServices();

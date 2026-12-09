@@ -2,19 +2,20 @@ import { go } from '../context.js';
 import { mediaUrl, api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { formatMoney } from '../format.js';
-import Icon from '../icons.jsx';
 
 /** Pictures and videos an admin added. Nothing is drawn when there are none. */
 export function MediaStrip({ media }) {
   if (!media?.length) return null;
-  const pictures = media.filter((m) => m.kind === 'IMAGE');
-  const videos = media.filter((m) => m.kind === 'VIDEO');
-  const links = media.filter((m) => m.kind === 'VIDEO_LINK');
   return (
     <div className="media">
-      {pictures.map((m) => <img key={m.id} src={mediaUrl(m.id)} alt="" loading="lazy" />)}
-      {videos.map((m) => <video key={m.id} src={mediaUrl(m.id)} controls preload="none" playsInline />)}
-      {links.map((m) => <a key={m.id} className="button small" href={m.url} target="_blank" rel="noopener noreferrer"><Icon name="link" size={16} />Watch video</a>)}
+      {media.filter((m) => m.kind === 'IMAGE' || m.kind === 'VIDEO').map((m) => (
+        <figure key={m.id}>
+          {m.kind === 'IMAGE'
+            ? <img src={mediaUrl(m.id)} alt={m.description || ''} loading="lazy" />
+            : <video src={mediaUrl(m.id)} controls preload="none" playsInline />}
+          {m.description && <figcaption>{m.description}</figcaption>}
+        </figure>
+      ))}
     </div>
   );
 }

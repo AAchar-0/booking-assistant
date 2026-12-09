@@ -79,14 +79,14 @@ export function createApp({ repo, svc, studio, assistant, config, clock = () => 
       return res.send(data);
     } catch (e) { next(e); }
   });
-  app.post('/api/admin/services/:id/media', express.raw({ type: () => true, limit: '8mb' }), async (req, res, next) => {
+  app.post('/api/admin/services/:id/media', express.raw({ type: () => true, limit: '26mb' }), async (req, res, next) => {
     try {
       const user = await authenticate(req);
       if (!isStaffRole(user)) throw forbidden('Admins only.');
       const serviceId = Number(req.params.id);
       if (!Number.isInteger(serviceId) || serviceId < 1) throw badRequest('Some fields are not valid.', { id: 'must be a whole number' });
-      const media = await studio.addUpload({ user, serviceId, data: Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0) });
-      res.status(201).json({ media: { id: media.id, kind: media.kind, url: '' } });
+      const media = await studio.addUpload({ user, serviceId, data: Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0), description: typeof req.query.description === 'string' ? req.query.description : '' });
+      res.status(201).json({ media: { id: media.id, kind: media.kind, url: '', description: media.description ?? '' } });
     } catch (e) { next(e); }
   });
 

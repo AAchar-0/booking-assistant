@@ -5,11 +5,12 @@ import { useAuth } from '../auth.jsx';
 import { useConfig } from '../context.js';
 import { Notice, errorText } from '../ui.jsx';
 import Icon from '../icons.jsx';
-import { PasswordField } from '../components/Controls.jsx';
+import { PasswordField, StatusButton, useStatus } from '../components/Controls.jsx';
 
 export default function AuthPage({ next }) {
   const config = useConfig();
-  const { login, register, verify } = useAuth();
+  const { user, login, register, verify } = useAuth();
+  const [resendStatus, runResend] = useStatus();
   const [mode, setMode] = useState('login');
   const [form, setForm] = useState({ email: '', fullName: '', password: '' });
   const [captcha, setCaptcha] = useState(null);          // { id, svg }
@@ -35,6 +36,8 @@ export default function AuthPage({ next }) {
     const target = next && next.startsWith('/') && !next.startsWith('//') ? next : '/';
     window.location.hash = `#${target}`;
   };
+  // As soon as someone is signed in, leave this page (also covers opening the login page while already signed in).
+  useEffect(() => { if (user) finish(); }, [user]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   async function submit(e) {
     e.preventDefault();
@@ -55,11 +58,11 @@ export default function AuthPage({ next }) {
     finally { setBusy(false); }
   }
 
-  async function resend() {
+  const resend = () => runResend(async () => {
     setError('');
-    try { const r = await api('/auth/resend', { method: 'POST', body: { challengeId: challenge.id } }); setChallenge(r.challenge); setWait(r.challenge.resendAfterSeconds ?? 60); setCode(''); }
-    catch (err) { setError(errorText(err)); }
-  }
+    try { const r = await api('/auth/resend', { method: 'POST', body: { challengeId: challenge.id } }); setChallenge(r.challenge); setWait(r.challenge.resendAfterSeconds ?? 60); setCode(''); return true; }
+    catch (err) { setError(errorText(err)); return false; }
+  });
 
   if (challenge) {
     return (
@@ -74,7 +77,7 @@ export default function AuthPage({ next }) {
           <Notice kind="error">{error}</Notice>
           <div className="btn-row">
             <button type="submit" className="button" disabled={busy || code.length !== 6}><Icon name="check" size={18} />{busy ? 'Checking...' : 'Confirm'}</button>
-            <button type="button" className="button alt" disabled={wait > 0} onClick={resend}>{wait > 0 ? `New code in ${wait}s` : 'Send a new code'}</button>
+            <StatusButton type="button" className="button alt" status={resendStatus} disabled={wait > 0} onClick={resend} label={wait > 0 ? `New code in ${wait}s` : 'Send a new code'} busyText="Sending..." doneText="Code sent" />
           </div>
         </form>
         <p><button type="button" className="link-button" onClick={() => { setChallenge(null); setCode(''); setError(''); newCaptcha(); }}>Back</button></p>

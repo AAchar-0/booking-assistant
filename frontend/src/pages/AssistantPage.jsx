@@ -93,7 +93,7 @@ export default function AssistantPage({ onBooked }) {
       </div>
       <form className="assistant-form" onSubmit={send}>
         <label className="sr-only" htmlFor="assistant-input">Message</label>
-        <input id="assistant-input" value={text} maxLength="1000" placeholder="Type your request" onChange={(e) => setText(e.target.value)} />
+        <input id="assistant-input" value={text} maxLength="1000" placeholder="Type your question here" onChange={(e) => setText(e.target.value)} />
         <button type="submit" className="button" disabled={busy || !text.trim()}>Send</button>
       </form>
       <p className="muted small">AI can make mistakes. Check the details on a card before you confirm. Please do not share passwords or sensitive personal information.</p>

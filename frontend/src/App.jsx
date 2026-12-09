@@ -64,6 +64,25 @@ export default function App() {
   const [menu, setMenu] = useState(false);
   const [unread, setUnread] = useState(0);
   const menuRef = useRef(null);
+  const [scrolled, setScrolled] = useState(false);
+
+  // The header fades a little while the page is scrolled; it stays at the top.
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 8);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+  // On phones the bottom block is fixed; its height is measured so the page never hides behind it.
+  useEffect(() => {
+    const dock = document.querySelector('.page-end');
+    if (!dock) return undefined;
+    const set = () => document.documentElement.style.setProperty('--dock', wide ? '0px' : `${dock.offsetHeight}px`);
+    set();
+    const watcher = new ResizeObserver(set);
+    watcher.observe(dock);
+    return () => watcher.disconnect();
+  }, [wide, config]);
 
   useEffect(() => {
     let cancelled = false;
@@ -139,7 +158,9 @@ export default function App() {
       <Icon name="bell" size={24} />{unread > 0 && <span className="badge-count">{unread > 99 ? '99+' : unread}</span>}
     </button>
   );
-  const [brandA, brandB] = splitBrand(config?.businessName);
+  const [brandFirst, brandRest] = splitBrand(config?.businessName);
+  const brandA = brandFirst.toUpperCase();
+  const brandB = route.path === '/admin' ? 'Admin' : brandRest;
 
   // Wide screens: a side bar on the left, in the usual order, with Log out last.
   const sideItems = [
@@ -158,7 +179,7 @@ export default function App() {
   return (
     <ConfigContext.Provider value={value}>
       <a className="skip-link" href="#main">Skip to content</a>
-      <header className="site-header">
+      <header className={`site-header${scrolled && !menu ? ' scrolled' : ''}`}>
         <a className="brand" href="#/" aria-label={`${config?.businessName ?? 'Acacia Studio'}, home`}>
           <span className="brand-box">{brandA}</span>{brandB && <span className="brand-rest">{brandB}</span>}
         </a>
@@ -220,7 +241,7 @@ export default function App() {
           </div>
         )}
         <footer className="site-footer">
-          <p>&copy; {new Date().getFullYear()} {config?.businessName ?? 'Acacia Studio'}. Created by Anade Acharo.{' '}
+          <p>&copy; {new Date().getFullYear()} Anade Acharo.{' '}
             <a href={PORTFOLIO_URL} rel="noopener">Portfolio</a> &middot; <a href={SOURCE_URL} rel="noopener">Source code</a></p>
         </footer>
       </div>

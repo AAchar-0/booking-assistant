@@ -219,6 +219,7 @@ Passwords are hashed with scrypt, logins are rate limited, tokens are signed and
 - **Staff** (role ADMIN) post services with a description, search words, price, optional minutes, an optional link button, and optional pictures and videos. Each staff member sees only their own calendar. The account named in `ADMIN_EMAIL` is the OWNER: it sees everything, manages categories and makes other accounts staff.
 - **Calendars**: customers see their booked dates and can open each one; staff see the bookings assigned to them.
 - **Chat** between customers and staff, about one service or in general. Staff are assigned by least open conversations. The owner can read all conversations.
-- **Notifications** (the bell, always at the top): customers are told straight away that a booking went through; staff are told what was booked and when.
+- **Notifications** (the bell, always at the top): customers are told straight away that a booking went through; staff are told what was booked and when. Reminders follow 3 days, 1 day and 30 minutes before the booking, for both sides.
+- **Pictures and videos** on a service, each with an optional caption. Videos are limited to 1 minute and 25 MB.
 - **Sign-in**: a picture check (self-hosted, with a new-picture button) and, once email is set up, a six-digit code with Confirm and a resend button.
-- Run `npm run migrate` in `backend` once after updating: it adds migration `002_studio_features.sql`. Existing accounts are treated as email-verified.
+- Run `npm run migrate` in `backend` once after updating: it adds migrations `002_studio_features.sql` and `003_reminders_and_captions.sql`. Existing accounts are treated as email-verified.

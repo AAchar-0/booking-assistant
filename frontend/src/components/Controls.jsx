@@ -25,14 +25,14 @@ export function Select({ label, value, options, onChange, placeholder = 'Choose'
     <div className="field" ref={ref}>
       {label && <span className="field-label">{label}</span>}
       <button type="button" className="select-button" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span className={current ? '' : 'muted'}>{current ? current.label : placeholder}</span>
+        <span className={`select-value${current ? '' : ' muted'}`}>{current?.icon && <Icon name={current.icon} size={18} />}{current ? current.label : placeholder}</span>
         <Icon name="down" size={18} />
       </button>
       {open && (
         <ul className="select-list" role="listbox">
           {options.map((o) => (
             <li key={String(o.value)} role="option" aria-selected={o.value === value}>
-              <button type="button" className={o.value === value ? 'on' : ''} onClick={() => { onChange(o.value); setOpen(false); }}>{o.label}</button>
+              <button type="button" className={o.value === value ? 'on' : ''} onClick={() => { onChange(o.value); setOpen(false); }}>{o.icon && <Icon name={o.icon} size={20} />}<span>{o.label}</span></button>
             </li>
           ))}
         </ul>
@@ -81,5 +81,35 @@ export function PasswordField({ label, value, onChange, autoComplete, minLength,
         </button>
       </span>
     </label>
+  );
+}
+
+/**
+ * Shows what happened after a button was pressed: "Saving..." while it works, then "Saved" with a tick for two seconds.
+ * run(fn) is for the click handler; fn should return false (or throw) when it failed, so nothing says "Saved" by mistake.
+ */
+export function useStatus(ms = 2200) {
+  const [status, setStatus] = useState('idle');
+  const timer = useRef(null);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  async function run(fn) {
+    clearTimeout(timer.current);
+    setStatus('busy');
+    let ok = false;
+    try { ok = (await fn()) !== false; } catch { ok = false; }
+    setStatus(ok ? 'done' : 'idle');
+    if (ok) timer.current = setTimeout(() => setStatus('idle'), ms);
+    return ok;
+  }
+  return [status, run];
+}
+
+/** A button that tells you its result: label, then busyText, then doneText with a tick. */
+export function StatusButton({ status, label, busyText = 'Please wait...', doneText = 'Done', icon, className = 'button', ...rest }) {
+  return (
+    <button className={`${className}${status === 'done' ? ' is-done' : ''}`} disabled={status === 'busy' || rest.disabled} aria-live="polite" {...rest}>
+      {status === 'done' ? <Icon name="check" size={18} /> : icon ? <Icon name={icon} size={18} /> : null}
+      <span>{status === 'busy' ? busyText : status === 'done' ? doneText : label}</span>
+    </button>
   );
 }

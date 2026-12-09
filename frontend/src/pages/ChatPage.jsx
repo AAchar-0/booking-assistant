@@ -6,11 +6,13 @@ import { useAuth } from '../auth.jsx';
 import { go, refreshNotes } from '../context.js';
 import { Notice, Spinner, errorText } from '../ui.jsx';
 import Icon from '../icons.jsx';
+import { StatusButton, useStatus } from '../components/Controls.jsx';
 
 function Conversation({ thread, user, onBack }) {
   const [messages, setMessages] = useState([]);
   const [text, setText] = useState('');
   const [error, setError] = useState('');
+  const [sendStatus, runSend] = useStatus(1500);
   const last = useRef(0);
   const end = useRef(null);
 
@@ -26,16 +28,19 @@ function Conversation({ thread, user, onBack }) {
   useEffect(() => { last.current = 0; setMessages([]); fetchNew(); const t = setInterval(fetchNew, 5000); return () => clearInterval(t); }, [thread.id, fetchNew]);
   useEffect(() => { end.current?.scrollIntoView?.({ block: 'nearest' }); }, [messages]);
 
-  async function send(e) {
+  function send(e) {
     e.preventDefault();
     const body = text.trim();
     if (!body) return;
-    setText(''); setError('');
-    try {
-      const r = await api(`/chat/threads/${thread.id}/messages`, { method: 'POST', body: { body } });
-      last.current = Math.max(last.current, r.message.id);
-      setMessages((m) => [...m, r.message]);
-    } catch (err) { setError(errorText(err)); setText(body); }
+    runSend(async () => {
+      setText(''); setError('');
+      try {
+        const r = await api(`/chat/threads/${thread.id}/messages`, { method: 'POST', body: { body } });
+        last.current = Math.max(last.current, r.message.id);
+        setMessages((m) => [...m, r.message]);
+        return true;
+      } catch (err) { setError(errorText(err)); setText(body); return false; }
+    });
   }
   const who = user.role === 'CUSTOMER' ? thread.adminName : thread.customerName;
   return (
@@ -51,7 +56,7 @@ function Conversation({ thread, user, onBack }) {
       {thread.mine && (
         <form className="chat-form" onSubmit={send}>
           <input value={text} onChange={(e) => setText(e.target.value)} maxLength="1000" placeholder="Write a message" aria-label="Message" />
-          <button type="submit" className="button" disabled={!text.trim()}><Icon name="send" size={18} />Send</button>
+          <StatusButton type="submit" status={sendStatus} disabled={!text.trim()} icon="send" label="Send" busyText="Sending..." doneText="Sent" />
         </form>
       )}
     </div>

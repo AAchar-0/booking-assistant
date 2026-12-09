@@ -15,7 +15,7 @@ export async function makeWorld({ env = {}, now = NOW } = {}) {
   const config = loadConfig({ CAPTCHA: 'false', SIGNIN_CODES: 'false', ...env });   // the puzzle and codes have their own tests
   const state = { now };
   const clock = () => state.now;
-  const repo = createMemoryRepo();
+  const repo = createMemoryRepo({ clock: () => state.now });
   await seedDemoData(repo);
   const svc = createBookingService({ repo, config, clock });
   const services = await repo.listServices();

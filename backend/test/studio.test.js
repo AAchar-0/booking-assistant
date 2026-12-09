@@ -257,3 +257,47 @@ test('the owner makes admins; chat reaches the right admin and stays private', a
   assert.equal((await call('DELETE', `/owner/admins/${newbie.user.id}`, { token: owner.token })).status, 200);
   assert.equal((await call('POST', '/admin/services', { token: newbie.token, body: { name: 'Again', priceCents: 1 } })).status, 403);
 });
+
+import { mp4Seconds, webmSeconds } from '../src/domain/studio.js';
+
+test('video length is read from the file header', () => {
+  const box = (type, payload) => { const b = Buffer.alloc(8 + payload.length); b.writeUInt32BE(b.length, 0); b.write(type, 4, 'latin1'); payload.copy(b, 8); return b; };
+  const mvhd = Buffer.alloc(100); mvhd.writeUInt32BE(1000, 12); mvhd.writeUInt32BE(75000, 16);       // 75 seconds
+  const mp4 = Buffer.concat([box('ftyp', Buffer.alloc(8)), box('moov', box('mvhd', mvhd))]);
+  assert.equal(mp4Seconds(mp4), 75);
+  const webm = Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.from([0x2a, 0xd7, 0xb1, 0x83, 0x0f, 0x42, 0x40]), Buffer.from([0x44, 0x89, 0x84, 0x42, 0x70, 0x00, 0x00])]);   // 60 in float, 1 ms units
+  assert.equal(Math.round(webmSeconds(webm)), 0);                // 60 ms units of 1,000,000 ns
+  assert.equal(mp4Seconds(Buffer.alloc(40)), null);
+});
+
+test('reminders: 3 days, 1 day and 30 minutes before, once each, polite for customers and with the customer named for the admin', async () => {
+  const host = await staffToken('ADMIN', 'host9@example.com', 'Hana Host');
+  const customer = await signUp('cust9@example.com', 'Cleo Client');
+  const service = (await call('POST', '/admin/services', { token: host.token, body: { name: 'Reminder service', priceCents: 1000, durationMinutes: 30 } })).json.service;
+  const slot = (await call('GET', `/availability?serviceId=${service.id}&date=2026-12-02`)).json.slots[0];
+  assert.equal((await call('POST', '/bookings', { token: customer.token, body: { serviceId: service.id, startsAt: slot.startsAt } })).status, 201);
+  const cust = await world.repo.findUserByEmail('cust9@example.com');
+  const hostUser = await world.repo.findUserByEmail('host9@example.com');
+  const start = Date.parse(slot.startsAt);
+  const titles = async (u) => (await world.repo.listNotifications(u.id)).filter((n) => n.kind === 'REMINDER');
+
+  world.state.now = start - 100 * 3_600_000;
+  await world.svc.sendDueReminders(cust);
+  assert.equal((await titles(cust)).length, 0, 'too early');
+
+  world.state.now = start - 71 * 3_600_000;
+  await world.svc.sendDueReminders(cust); await world.svc.sendDueReminders(cust); await world.svc.sendDueReminders(hostUser);
+  const c3 = await titles(cust);
+  assert.equal(c3.length, 1, 'never twice');
+  assert.equal(c3[0].title, 'Starts in 3 days');
+  assert.match(c3[0].body, /friendly reminder/i);
+  assert.equal(/demo/i.test(c3[0].body), false);
+  const h3 = await titles(hostUser);
+  assert.match(h3[0].body, /Cleo Client booked you for Reminder service/);
+
+  world.state.now = start - 20 * 3_600_000;
+  await world.svc.sendDueReminders(cust);
+  world.state.now = start - 10 * 60_000;
+  await world.svc.sendDueReminders(cust);
+  assert.deepEqual((await titles(cust)).map((n) => n.title).sort(), ['Starts in 1 day', 'Starts in 3 days', 'Starts in 30 minutes']);
+});

@@ -280,9 +280,10 @@ export function buildRoutes({ repo, svc, studio, assistant, config, clock = () =
 
     // ---------------------------------------------------------------- notifications
     { method: 'get', path: '/notifications', auth: 'user', async handler({ user }) {
+      await svc.sendDueReminders(user);
       return { notifications: await repo.listNotifications(user.id, 50), unread: await repo.countUnread(user.id) };
     } },
-    { method: 'get', path: '/notifications/unread', auth: 'user', async handler({ user }) { return { unread: await repo.countUnread(user.id) }; } },
+    { method: 'get', path: '/notifications/unread', auth: 'user', async handler({ user }) { await svc.sendDueReminders(user); return { unread: await repo.countUnread(user.id) }; } },
     { method: 'post', path: '/notifications/read', auth: 'user', async handler({ user, body }) {
       const ids = Array.isArray(body?.ids) ? body.ids.filter((n) => Number.isInteger(n)).slice(0, 200) : null;
       await repo.markNotificationsRead(user.id, ids);

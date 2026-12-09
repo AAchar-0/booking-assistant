@@ -7,7 +7,7 @@ import { RepoError } from './RepoError.js';
 
 const ACTIVE = new Set(['CONFIRMED', 'COMPLETED']);   // statuses that occupy the calendar
 
-export function createMemoryRepo() {
+export function createMemoryRepo({ clock = () => Date.now() } = {}) {
   let nextId = { user: 1, service: 1, staff: 1, booking: 1, category: 1, media: 1, note: 1, thread: 1, message: 1, code: 1 };
   const users = [], services = [], staff = [], bookings = [];
   const categories = [], media = [], notifications = [], threads = [], messages = [], codes = [];
@@ -93,14 +93,14 @@ export function createMemoryRepo() {
     async findStaffByUserId(userId) { return clone(staff.find((s) => s.userId === userId)); },
 
     // ---- pictures and videos of a service
-    async addMedia({ serviceId, kind, contentType = '', data = null, url = '' }) {
+    async addMedia({ serviceId, kind, contentType = '', data = null, url = '', description = '' }) {
       const position = media.filter((m) => m.serviceId === serviceId).length;
-      const m = { id: nextId.media++, serviceId, kind, contentType, data: data ? Buffer.from(data) : null, url, position };
+      const m = { id: nextId.media++, serviceId, kind, contentType, data: data ? Buffer.from(data) : null, url, description, position };
       media.push(m); return clone({ ...m, data: undefined });
     },
     async listMedia(serviceIds) {
       return media.filter((m) => serviceIds.includes(m.serviceId)).sort((a, b) => a.position - b.position || a.id - b.id)
-        .map((m) => ({ id: m.id, serviceId: m.serviceId, kind: m.kind, contentType: m.contentType, url: m.url }));
+        .map((m) => ({ id: m.id, serviceId: m.serviceId, kind: m.kind, contentType: m.contentType, url: m.url, description: m.description ?? '' }));
     },
     async getMedia(id) { const m = media.find((x) => x.id === id); return m && { ...m, data: m.data ? Buffer.from(m.data) : null }; },
     async deleteMedia(id) { const i = media.findIndex((m) => m.id === id); if (i < 0) throw new RepoError('NOT_FOUND'); media.splice(i, 1); },
@@ -127,7 +127,7 @@ export function createMemoryRepo() {
         && Date.parse(startsAt) < Date.parse(b.endsAt) && Date.parse(b.startsAt) < Date.parse(endsAt));
       if (clash) throw new RepoError('SLOT_TAKEN');
       const booking = { id: nextId.booking++, customerId, staffId, serviceId, startsAt, endsAt, status: 'CONFIRMED',
-        notes, createdVia: via, createdAt: new Date().toISOString(), cancelledAt: null };
+        notes, createdVia: via, createdAt: new Date(clock()).toISOString(), cancelledAt: null };
       bookings.push(booking);
       return view(booking);
     },
@@ -164,8 +164,9 @@ export function createMemoryRepo() {
     async countServices() { return services.length; },
 
     // ---- notifications
-    async addNotification({ userId, kind, title, body = '', bookingId = null }) {
-      const n = { id: nextId.note++, userId, kind, title, body, bookingId, createdAt: new Date().toISOString(), readAt: null };
+    async addNotification({ userId, kind, title, body = '', bookingId = null, key = null }) {
+      if (key && notifications.some((x) => x.userId === userId && x.key === key)) return null;
+      const n = { key, id: nextId.note++, userId, kind, title, body, bookingId, createdAt: new Date().toISOString(), readAt: null };
       notifications.push(n); return clone(n);
     },
     async listNotifications(userId, limit = 50) { return clone(notifications.filter((n) => n.userId === userId).sort((a, b) => b.id - a.id).slice(0, limit)); },

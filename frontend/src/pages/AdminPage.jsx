@@ -5,11 +5,11 @@ import { useConfig } from '../context.js';
 import { useAuth } from '../auth.jsx';
 import { addDays, formatDateTime, formatMoney } from '../format.js';
 import { Notice, Spinner, errorText } from '../ui.jsx';
-import { DateField, Select } from '../components/Controls.jsx';
+import { DateField, Select, StatusButton, useStatus } from '../components/Controls.jsx';
 import ServiceEditor from '../components/ServiceEditor.jsx';
 import { BookingsCalendar } from './CalendarPage.jsx';
 import { refreshNotes } from '../context.js';
-import Icon, { CATEGORY_ICONS } from '../icons.jsx';
+import Icon, { CATEGORY_ICONS, iconLabel } from '../icons.jsx';
 
 function Bookings() {
   const config = useConfig();
@@ -114,15 +114,17 @@ function Team() {
   const [cats, setCats] = useState([]);
   const [admins, setAdmins] = useState([]);
   const [name, setName] = useState('');
-  const [icon, setIcon] = useState('tag');
+  const [icon, setIcon] = useState('none');
   const [email, setEmail] = useState('');
   const [error, setError] = useState('');
+  const [catStatus, runCat] = useStatus();
+  const [staffStatus, runStaff] = useStatus();
   const load = useCallback(() => {
     api('/categories').then((r) => setCats(r.categories)).catch((e) => setError(errorText(e)));
     api('/owner/admins').then((r) => setAdmins(r.admins)).catch((e) => setError(errorText(e)));
   }, []);
   useEffect(load, [load]);
-  const run = async (fn) => { setError(''); try { await fn(); load(); } catch (e) { setError(errorText(e)); } };
+  const run = async (fn) => { setError(''); try { await fn(); load(); return true; } catch (e) { setError(errorText(e)); return false; } };
   return (
     <>
       <Notice kind="error">{error}</Notice>
@@ -133,10 +135,10 @@ function Team() {
             <button type="button" className="icon-button small" aria-label={`Delete ${c.name}`} onClick={() => run(() => api(`/owner/categories/${c.id}`, { method: 'DELETE' }))}><Icon name="close" size={16} /></button></li>
         ))}
       </ul>
-      <form className="form-row" onSubmit={(e) => { e.preventDefault(); run(async () => { await api('/owner/categories', { method: 'POST', body: { name, icon } }); setName(''); }); }}>
+      <form className="form-row" onSubmit={(e) => { e.preventDefault(); runCat(() => run(async () => { await api('/owner/categories', { method: 'POST', body: { name, icon } }); setName(''); })); }}>
         <label>New category <input required maxLength="60" value={name} onChange={(e) => setName(e.target.value)} /></label>
-        <Select label="Icon" value={icon} onChange={setIcon} options={CATEGORY_ICONS.map((i) => ({ value: i, label: i }))} />
-        <button type="submit" className="button">Add category</button>
+        <Select label="Icon" value={icon} onChange={setIcon} options={CATEGORY_ICONS.map((i) => ({ value: i, label: iconLabel(i), icon: i === 'none' ? undefined : i }))} />
+        <StatusButton type="submit" status={catStatus} label="Add category" busyText="Adding..." doneText="Added" />
       </form>
       <h2>Staff</h2>
       <p className="muted small">Staff post services and have their own calendar and chats. The person needs an account first.</p>
@@ -146,9 +148,9 @@ function Team() {
             {a.role !== 'OWNER' && <button type="button" className="icon-button small" aria-label={`Remove ${a.fullName}`} onClick={() => run(() => api(`/owner/admins/${a.id}`, { method: 'DELETE' }))}><Icon name="close" size={16} /></button>}</li>
         ))}
       </ul>
-      <form className="form-row" onSubmit={(e) => { e.preventDefault(); run(async () => { await api('/owner/admins', { method: 'POST', body: { email } }); setEmail(''); }); }}>
+      <form className="form-row" onSubmit={(e) => { e.preventDefault(); runStaff(() => run(async () => { await api('/owner/admins', { method: 'POST', body: { email } }); setEmail(''); })); }}>
         <label>Email of the new staff member <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></label>
-        <button type="submit" className="button">Make staff</button>
+        <StatusButton type="submit" status={staffStatus} label="Make staff" busyText="Working..." doneText="Staff added" />
       </form>
     </>
   );

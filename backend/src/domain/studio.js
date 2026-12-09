@@ -3,10 +3,48 @@
 import { badRequest, conflict, forbidden, notFound } from '../http/errors.js';
 import { RepoError } from '../repo/RepoError.js';
 
-export const ICONS = ['tag', 'scissors', 'heart', 'sparkle', 'camera', 'book', 'music', 'home', 'leaf', 'star', 'tools', 'users'];
+// 'none' means a category without an icon.
+export const ICONS = ['none', 'tag', 'scissors', 'heart', 'sparkle', 'camera', 'book', 'music', 'home', 'leaf', 'star', 'tools', 'users',
+  'brush', 'coffee', 'dumbbell', 'car', 'phone', 'gift', 'flower', 'sun', 'cap', 'briefcase', 'wallet', 'key', 'paw', 'baby', 'bike', 'plane',
+  'pill', 'smile', 'bulb', 'clock', 'pin', 'mail', 'globe', 'palette', 'shirt', 'utensils', 'cart', 'trophy', 'bolt', 'drop', 'flame', 'mountain', 'film', 'game'];
 const DEFAULT_HOURS = [1, 2, 3, 4, 5].map((weekday) => ({ weekday, start: '09:00', end: '17:00' })).concat([{ weekday: 6, start: '09:00', end: '13:00' }]);
 
 export const isStaffRole = (user) => user?.role === 'ADMIN' || user?.role === 'OWNER';
+
+/** Length of an MP4 video in seconds, read from its header box, or null when it cannot be found. */
+export function mp4Seconds(b) {
+  const find = (from, to, wanted) => {
+    let o = from;
+    while (o + 8 <= to) {
+      let size = b.readUInt32BE(o); const type = b.toString('latin1', o + 4, o + 8); let head = 8;
+      if (size === 1 && o + 16 <= to) { size = Number(b.readBigUInt64BE(o + 8)); head = 16; } else if (size === 0) size = to - o;
+      if (size < head) return null;
+      if (type === wanted) return { start: o + head, end: Math.min(o + size, to) };
+      o += size;
+    }
+    return null;
+  };
+  const moov = find(0, b.length, 'moov'); if (!moov) return null;
+  const mvhd = find(moov.start, moov.end, 'mvhd'); if (!mvhd || mvhd.end - mvhd.start < 20) return null;
+  const v = b[mvhd.start];
+  const scale = v === 1 ? b.readUInt32BE(mvhd.start + 20) : b.readUInt32BE(mvhd.start + 12);
+  const dur = v === 1 ? Number(b.readBigUInt64BE(mvhd.start + 24)) : b.readUInt32BE(mvhd.start + 16);
+  return scale > 0 ? dur / scale : null;
+}
+
+/** Length of a WebM video in seconds, or null when the file does not say. */
+export function webmSeconds(b) {
+  const head = b.subarray(0, Math.min(b.length, 65536));
+  const at = head.indexOf(Buffer.from([0x44, 0x89]));
+  if (at < 0 || at + 3 > head.length) return null;
+  const len = head[at + 2] === 0x84 ? 4 : head[at + 2] === 0x88 ? 8 : 0;
+  if (!len || at + 3 + len > head.length) return null;
+  const raw = len === 4 ? head.readFloatBE(at + 3) : head.readDoubleBE(at + 3);
+  const scaleAt = head.indexOf(Buffer.from([0x2a, 0xd7, 0xb1]));
+  const scale = scaleAt >= 0 && head[scaleAt + 3] >= 0x81 && head[scaleAt + 3] <= 0x84
+    ? head.readUIntBE(scaleAt + 4, head[scaleAt + 3] - 0x80) : 1_000_000;
+  return (raw * scale) / 1e9;
+}
 
 // What a file must look like inside, whatever its name or its claimed type says.
 function sniff(buffer) {
@@ -18,7 +56,7 @@ function sniff(buffer) {
   if (b.length > 12 && b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return { kind: 'VIDEO', type: 'video/webm' };
   return null;
 }
-export const LIMITS = { imageBytes: 1_000_000, videoBytes: 8_000_000, perService: 8 };
+export const LIMITS = { imageBytes: 1_000_000, videoBytes: 25_000_000, videoSeconds: 60, perService: 8 };
 
 export function createStudioService({ repo, config }) {
   /** Every admin and the owner gets a calendar of their own. Created the first time it is needed. */
@@ -75,7 +113,7 @@ export function createStudioService({ repo, config }) {
       const files = await repo.listMedia(services.map((s) => s.id));
       return services.map((s) => ({
         ...s, createdBy: undefined,
-        media: files.filter((m) => m.serviceId === s.id).map((m) => ({ id: m.id, kind: m.kind, url: m.kind === 'VIDEO_LINK' ? m.url : '' })),
+        media: files.filter((m) => m.serviceId === s.id).map((m) => ({ id: m.id, kind: m.kind, url: m.kind === 'VIDEO_LINK' ? m.url : '', description: m.description ?? '' })),
       }));
     },
 
@@ -91,15 +129,21 @@ export function createStudioService({ repo, config }) {
     },
 
     // ---- media
-    async addUpload({ user, serviceId, data }) {
+    async addUpload({ user, serviceId, data, description = '' }) {
       await mayEditService(user, serviceId);
       if (!Buffer.isBuffer(data) || data.length === 0) throw badRequest('Send the file itself as the request body.');
       const found = sniff(data);
       if (!found) throw badRequest('Only JPEG, PNG or WebP pictures and MP4 or WebM videos are accepted.');
       if (found.kind === 'IMAGE' && data.length > LIMITS.imageBytes) throw badRequest('Pictures can be at most 1 MB. Make it smaller and try again.');
-      if (found.kind === 'VIDEO' && data.length > LIMITS.videoBytes) throw badRequest('Uploaded videos can be at most 8 MB. For a longer video, add a link instead.');
+      if (found.kind === 'VIDEO' && data.length > LIMITS.videoBytes) throw badRequest('This video file is too large (the limit is 25 MB). Please trim it to 1 minute or lower its quality.');
+      if (found.kind === 'VIDEO') {
+        const seconds = found.type === 'video/mp4' ? mp4Seconds(data) : webmSeconds(data);
+        if (seconds !== null && seconds > LIMITS.videoSeconds + 0.5) {
+          throw badRequest(`This video is ${Math.round(seconds)} seconds long. Videos can be 1 minute at most. Please trim it and try again.`);
+        }
+      }
       if ((await repo.countMedia(serviceId)) >= LIMITS.perService) throw conflict('TOO_MANY_FILES', `A service can have at most ${LIMITS.perService} pictures and videos.`);
-      return repo.addMedia({ serviceId, kind: found.kind, contentType: found.type, data });
+      return repo.addMedia({ serviceId, kind: found.kind, contentType: found.type, data, description: String(description).trim().slice(0, 200) });
     },
     async addVideoLink({ user, serviceId, url }) {
       await mayEditService(user, serviceId);

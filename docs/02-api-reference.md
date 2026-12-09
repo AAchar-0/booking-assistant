@@ -53,9 +53,11 @@ curl.exe -X POST http://localhost:8080/api/auth/register -H "Content-Type: appli
 | POST `/api/auth/resend` | anyone | `{ challengeId }` sends a new code (once a minute). |
 | GET `/api/services`, `/api/categories` | anyone | Services with `media`, `keywords`, `showMinutes`, `link`; categories with icons. |
 | GET `/api/media/:id` | anyone | A picture or video (supports byte ranges). |
-| POST `/api/admin/services/:id/media` | staff | Raw file body (JPEG, PNG, WebP up to 1 MB; MP4, WebM up to 8 MB). |
+| POST `/api/admin/services/:id/media?description=...` | staff | Raw file body (JPEG, PNG, WebP up to 1 MB; MP4, WebM up to 25 MB and 1 minute). The optional `description` is a caption. A longer video is refused with a message saying how long it is. |
 | POST `/api/admin/services/:id/video-link`, DELETE `/api/admin/media/:id` | staff | Add a video link; remove a file. |
 | POST/DELETE `/api/owner/categories`, GET/POST/DELETE `/api/owner/admins` | owner | Categories and staff. |
 | GET `/api/notifications`, `/api/notifications/unread`, POST `/api/notifications/read` | signed in | The bell. |
 | GET/POST `/api/chat/threads`, GET/POST `/api/chat/threads/:id/messages` | signed in | Chat. |
 | GET `/api/admin/bookings` | staff | Staff see only bookings assigned to them; the owner sees all. |
+
+Reminders: when a signed-in person asks for `/api/notifications` or `/api/notifications/unread`, the server creates any reminder that is due (3 days, 1 day and 30 minutes before a confirmed booking), once each. Customers get a polite reminder; the assigned admin gets "customer booked you for service on date at time". Migration `003_reminders_and_captions.sql` adds captions and the key that prevents duplicates.

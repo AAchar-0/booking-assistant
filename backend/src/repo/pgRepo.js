@@ -140,17 +140,17 @@ export function createPgRepo(databaseUrl, { ssl } = {}) {
       return r && { id: r.id, name: r.name, active: r.active, userId: r.user_id };
     },
 
-    async addMedia({ serviceId, kind, contentType = '', data = null, url = '' }) {
+    async addMedia({ serviceId, kind, contentType = '', data = null, url = '', description = '' }) {
       const r = (await q(
-        `INSERT INTO service_media (service_id, kind, content_type, data, url, position)
-         VALUES ($1, $2, $3, $4, $5, (SELECT COUNT(*) FROM service_media WHERE service_id = $1)) RETURNING id, service_id, kind, content_type, url`,
-        [serviceId, kind, contentType, data, url])).rows[0];
-      return { id: r.id, serviceId: r.service_id, kind: r.kind, contentType: r.content_type, url: r.url };
+        `INSERT INTO service_media (service_id, kind, content_type, data, url, description, position)
+         VALUES ($1, $2, $3, $4, $5, $6, (SELECT COUNT(*) FROM service_media WHERE service_id = $1)) RETURNING id, service_id, kind, content_type, url, description`,
+        [serviceId, kind, contentType, data, url, description])).rows[0];
+      return { id: r.id, serviceId: r.service_id, kind: r.kind, contentType: r.content_type, url: r.url, description: r.description };
     },
     async listMedia(serviceIds) {
       if (!serviceIds.length) return [];
-      return (await q('SELECT id, service_id, kind, content_type, url FROM service_media WHERE service_id = ANY($1::int[]) ORDER BY position, id', [serviceIds]))
-        .rows.map((r) => ({ id: r.id, serviceId: r.service_id, kind: r.kind, contentType: r.content_type, url: r.url }));
+      return (await q('SELECT id, service_id, kind, content_type, url, description FROM service_media WHERE service_id = ANY($1::int[]) ORDER BY position, id', [serviceIds]))
+        .rows.map((r) => ({ id: r.id, serviceId: r.service_id, kind: r.kind, contentType: r.content_type, url: r.url, description: r.description }));
     },
     async getMedia(id) {
       const r = (await q('SELECT * FROM service_media WHERE id = $1', [id])).rows[0];
@@ -250,9 +250,10 @@ export function createPgRepo(databaseUrl, { ssl } = {}) {
       return (await q('SELECT COUNT(*)::int AS n FROM services')).rows[0].n;
     },
 
-    async addNotification({ userId, kind, title, body = '', bookingId = null }) {
-      return mapNote((await q('INSERT INTO notifications (user_id, kind, title, body, booking_id) VALUES ($1, $2, $3, $4, $5) RETURNING *',
-        [userId, kind, title, body, bookingId])).rows[0]);
+    async addNotification({ userId, kind, title, body = '', bookingId = null, key = null }) {
+      const rows = (await q('INSERT INTO notifications (user_id, kind, title, body, booking_id, dedupe_key) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING RETURNING *',
+        [userId, kind, title, body, bookingId, key])).rows;
+      return rows.length ? mapNote(rows[0]) : null;
     },
     async listNotifications(userId, limit = 50) {
       return (await q('SELECT * FROM notifications WHERE user_id = $1 ORDER BY id DESC LIMIT $2', [userId, limit])).rows.map(mapNote);

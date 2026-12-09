@@ -37,10 +37,44 @@ const PATHS = {
   tools: <><path d="M14.500 6.500a3.500 3.500 0 0 0 4 4.500L10 19.500a2 2 0 0 1-3-3L15 8" /><path d="M14.500 6.500 17 4l2.500 2.500" /></>,
   users: <><circle cx="9" cy="9" r="3" /><circle cx="17" cy="10" r="2.400" /><path d="M3.500 19c.6-3 2.800-4.700 5.500-4.700s4.900 1.700 5.500 4.700M15.500 14.500c2.300-.3 4.300.9 5 3.500" /></>,
   trash: <><path d="M5 7h14M9.500 7V5h5v2M7 7l.8 12h8.400L17 7" /></>,
+  brush: <><path d="M14 4.5 19.5 10 11 18.500a3 3 0 0 1-4.200 0L5.500 17.200a3 3 0 0 1 0-4.200Z" /><path d="M4 20.500c1.500-.2 2.500-.8 3-2" /></>,
+  coffee: <><path d="M5 9h11v5a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4Z" /><path d="M16 10h1.500a2 2 0 0 1 0 4H16M8 4.500v2M12 4.500v2" /></>,
+  dumbbell: <path d="M3.500 10v4M6.500 8v8M17.500 8v8M20.500 10v4M6.500 12h11" />,
+  car: <><path d="M4 15v-3.500l1.800-4.500h12.400L20 11.500V15Z" /><circle cx="8" cy="16.500" r="1.500" /><circle cx="16" cy="16.500" r="1.500" /><path d="M4.500 11.500h15" /></>,
+  phone: <><rect x="7" y="3.500" width="10" height="17" rx="2" /><path d="M11 17.500h2" /></>,
+  gift: <><rect x="4" y="9" width="16" height="11" rx="1.500" /><path d="M3.500 6.500h17V9h-17ZM12 6.500V20M12 6.500C10 3 7 4 8 6.500M12 6.500c2-3.500 5-2.500 4 0" /></>,
+  flower: <><circle cx="12" cy="12" r="2.200" /><path d="M12 9.800C10.500 6 12 4 12 4s1.500 2 0 5.800M12 14.200C13.500 18 12 20 12 20s-1.500-2 0-5.800M9.800 12C6 10.500 4 12 4 12s2 1.500 5.800 0M14.200 12C18 13.500 20 12 20 12s-2-1.500-5.800 0" /></>,
+    cap: <><path d="m3 9.500 9-4.500 9 4.500-9 4.500Z" /><path d="M7 11.500V16c1.500 1.500 3.200 2 5 2s3.500-.5 5-2v-4.500M21 9.500v5" /></>,
+  briefcase: <><rect x="4" y="7.500" width="16" height="11.500" rx="2" /><path d="M9 7.500V6a1.500 1.500 0 0 1 1.500-1.500h3A1.500 1.500 0 0 1 15 6v1.500M4 12.500h16" /></>,
+  wallet: <><path d="M4 7.500A1.500 1.500 0 0 1 5.500 6H18v3" /><rect x="4" y="9" width="16" height="10" rx="2" /><circle cx="16" cy="14" r="1" /></>,
+  key: <><circle cx="8" cy="14" r="3.500" /><path d="M10.500 11.500 19 3.500M15.500 7l2.500 2.500M13 9.500l2 2" /></>,
+  paw: <><circle cx="7" cy="10" r="1.700" /><circle cx="11" cy="6.500" r="1.700" /><circle cx="15.500" cy="7" r="1.700" /><circle cx="18" cy="11" r="1.700" /><path d="M8 17c0-3 2.500-5 4.500-5s4.500 2 4 4.500c-.5 2-3 2.500-4.500 1.500C10.500 17 8 19 8 17Z" /></>,
+  baby: <><circle cx="12" cy="12" r="7.500" /><path d="M9.500 11v.5M14.500 11v.5M9.500 14.500c1.500 1.500 3.500 1.500 5 0M12 4.500c0-1.500 1.500-1.500 2-.5" /></>,
+  bike: <><circle cx="6" cy="16" r="3.500" /><circle cx="18" cy="16" r="3.500" /><path d="M6 16 10 8h4.500l3.500 8M10 8H8M9 12h7" /></>,
+  plane: <path d="M3 12.500 21 4l-5 16-4.500-6Zm8.500 1.500L21 4" />,
+  pill: <><rect x="3.500" y="8.500" width="17" height="7" rx="3.500" transform="rotate(-35 12 12)" /><path d="m9 9 6 6" /></>,
+  smile: <><circle cx="12" cy="12" r="8" /><path d="M9 10v.5M15 10v.5M8.500 14c1 1.800 2.200 2.500 3.500 2.500s2.500-.7 3.500-2.500" /></>,
+  bulb: <><path d="M9 17.500h6M10 20h4M8.500 14.500A5.500 5.500 0 1 1 15.500 14.500c-.7.700-1 1.500-1 3h-5c0-1.500-.3-2.300-1-3Z" /></>,
+  clock: <><circle cx="12" cy="12" r="8" /><path d="M12 7.500V12l3 2" /></>,
+  pin: <><path d="M12 20.500s6-5.500 6-10.500a6 6 0 0 0-12 0c0 5 6 10.500 6 10.500Z" /><circle cx="12" cy="10" r="2.200" /></>,
+  mail: <><rect x="3.500" y="6" width="17" height="12" rx="2" /><path d="m4 7.500 8 6 8-6" /></>,
+  globe: <><circle cx="12" cy="12" r="8" /><path d="M4 12h16M12 4c2.500 2.500 3.500 5 3.500 8s-1 5.500-3.500 8c-2.500-2.500-3.500-5-3.500-8S9.500 6.500 12 4Z" /></>,
+  palette: <><path d="M12 4a8 8 0 1 0 0 16c1.500 0 2-1 1.500-2s0-2 1.500-2h2A3.500 3.500 0 0 0 20.500 12 8 8 0 0 0 12 4Z" /><circle cx="8" cy="11" r=".8" /><circle cx="11" cy="7.800" r=".8" /><circle cx="15.500" cy="8.500" r=".8" /></>,
+  shirt: <path d="m8.500 4-5 3 2 3.500L8 9.500V20h8V9.500l2.500 1L20.500 7l-5-3c-.5 1.500-1.800 2.200-3.500 2.200S9 5.500 8.500 4Z" />,
+  utensils: <><path d="M7 4v6.500a2 2 0 0 0 2 2v7.500M5 4v5M9 4v5M17 20V4c-2 1.500-3 4-3 7h3" /></>,
+  cart: <><path d="M3.500 5h2.500l2 10h9.500l2-7.500H7" /><circle cx="10" cy="19" r="1.200" /><circle cx="16.500" cy="19" r="1.200" /></>,
+  trophy: <><path d="M8 4.500h8v5a4 4 0 0 1-8 0ZM8 6.500H5v1.500a3 3 0 0 0 3 3M16 6.500h3v1.500a3 3 0 0 1-3 3M12 13.500V17M9 20h6M10 17h4" /></>,
+  bolt: <path d="M13 3.500 6 13h5l-1 7.500L18 11h-5Z" />,
+  drop: <path d="M12 4s6 6 6 10.500a6 6 0 0 1-12 0C6 10 12 4 12 4Z" />,
+  flame: <path d="M12 3.500c1 3.500 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 0 1.500.7 2.200 1.500 2.500C10 9 10.500 6 12 3.500Z" />,
+  mountain: <path d="m3 19 6.500-11 3.500 6 2-3 6 8Z" />,
+  film: <><rect x="4" y="5" width="16" height="14" rx="1.500" /><path d="M8 5v14M16 5v14M4 9.500h4M4 14.500h4M16 9.500h4M16 14.500h4" /></>,
+  game: <><rect x="3.500" y="8" width="17" height="9" rx="4" /><path d="M8 10.500v4M6 12.500h4M15.500 11.500h.01M17.500 13.500h.01" /></>,
   check: <path d="m5 12.500 4.500 4.500L19 7.500" />,
 };
 
 export default function Icon({ name, size = 22, className = '' }) {
+  if (name === 'none') return null;           // a category without an icon
   return (
     <svg className={`icon ${className}`} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
       strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
@@ -48,4 +82,8 @@ export default function Icon({ name, size = 22, className = '' }) {
     </svg>
   );
 }
-export const CATEGORY_ICONS = ['tag', 'scissors', 'heart', 'sparkle', 'camera', 'book', 'music', 'home', 'leaf', 'star', 'tools', 'users'];
+/** Every icon a category can use, "none" first. */
+export const CATEGORY_ICONS = ['none', 'tag', 'scissors', 'brush', 'palette', 'shirt', 'heart', 'sparkle', 'smile', 'baby', 'paw', 'flower', 'leaf', 'sun', 'drop', 'flame', 'bolt', 'mountain',
+  'camera', 'film', 'music', 'game', 'book', 'cap', 'bulb', 'briefcase', 'wallet', 'cart', 'gift', 'trophy', 'star', 'home', 'key', 'car', 'bike', 'plane', 'globe', 'pin',
+  'phone', 'mail', 'clock', 'coffee', 'utensils', 'dumbbell', 'pill', 'tools', 'users'];
+export const iconLabel = (name) => (name === 'none' ? 'No icon' : name.charAt(0).toUpperCase() + name.slice(1));
