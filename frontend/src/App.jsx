@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api.js';
 import { useAuth } from './auth.jsx';
 import { parseHash, splitBrand } from './format.js';
-import { iconColumns } from './layout.js';
 import { ConfigContext, go } from './context.js';
 import Icon from './icons.jsx';
 import SearchBox from './components/SearchBox.jsx';
@@ -63,7 +62,6 @@ export default function App() {
   const [serverState, setServerState] = useState('waking');   // 'waking' | 'up' | 'down'
   const [bookingsVersion, setBookingsVersion] = useState(0);
   const [menu, setMenu] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(false);
   const [unread, setUnread] = useState(0);
   const menuRef = useRef(null);
 
@@ -88,7 +86,7 @@ export default function App() {
     return () => { clearInterval(timer); window.removeEventListener('notes:refresh', checkNotes); window.removeEventListener('hashchange', checkNotes); };
   }, [user, checkNotes]);
 
-  useEffect(() => { setMenu(false); setSearchOpen(false); }, [route.path]);
+  useEffect(() => { setMenu(false); }, [route.path]);
   useEffect(() => {
     if (!menu) return undefined;
     const away = (e) => { if (menuRef.current && !menuRef.current.contains(e.target)) setMenu(false); };
@@ -143,18 +141,19 @@ export default function App() {
   );
   const [brandA, brandB] = splitBrand(config?.businessName);
 
-  // Wide screens: every icon in a tidy grid, from the theme button leftwards, never past the middle of the screen.
-  const wideItems = [
-    { id: 'bell', node: bell, label: 'Alerts' },
-    { id: 'search', icon: 'search', label: 'Search', run: () => setSearchOpen(!searchOpen) },
-    ...(aiOn ? [{ id: 'ai', icon: 'bot', label: 'Ask AI', run: () => goTo('/assistant') }] : []),
-    ...items.filter((i) => i.id !== 'out' && i.id !== 'in').map((i) => ({ ...i, label: i.short ?? i.label })),
-    { id: 'profile', icon: 'user', label: 'Profile', run: () => goTo('/profile') },
-    items[items.length - 1],
+  // Wide screens: a side bar on the left, in the usual order, with Log out last.
+  const sideItems = [
+    { id: 'services', icon: 'list', label: 'Services', path: '/', also: ['/book'] },
+    { id: 'categories', icon: 'grid', label: 'Categories', path: '/categories' },
+    { id: 'mine', icon: 'book', label: 'My bookings', path: '/mine' },
+    { id: 'calendar', icon: 'calendar', label: 'Calendar', path: '/calendar' },
+    { id: 'chat', icon: 'chat', label: 'Chat', path: '/chat' },
+    { id: 'notifications', icon: 'bell', label: 'Notifications', path: '/notifications', count: unread },
+    { id: 'ai', icon: 'bot', label: 'Ask AI', path: '/assistant' },
+    { id: 'profile', icon: 'user', label: 'Profile', path: '/profile' },
+    ...(isStaff ? [{ id: 'admin', icon: 'shield', label: 'Admin', path: '/admin' }] : []),
   ];
-  const maxCols = Math.max(3, Math.floor((width / 2 - 70) / 62));
-  const cols = iconColumns(wideItems.length, maxCols);
-  const crowded = wideItems.length > cols && wideItems.length % cols !== 0;
+  const isHere = (i) => route.path === i.path || (i.also ?? []).includes(route.path);
 
   return (
     <ConfigContext.Provider value={value}>
@@ -165,11 +164,7 @@ export default function App() {
         </a>
         {wide ? (
           <div className="top-right">
-            <nav className="icon-grid" aria-label="Main" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, width: `${cols * (crowded ? 56 : 64)}px` }}>
-              {wideItems.map((i) => (i.node
-                ? <div key={i.id} className="icon-cell">{i.node}<span>{i.label}</span></div>
-                : <button key={i.id} type="button" className="icon-cell" onClick={i.run}><Icon name={i.icon} size={22} /><span>{i.label}</span></button>))}
-            </nav>
+            {bell}
             <button type="button" className="icon-button theme" aria-label={theme === 'dark' ? 'Switch to the light theme' : 'Switch to the dark theme'} onClick={toggleTheme}>
               <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={28} />
             </button>
@@ -191,8 +186,26 @@ export default function App() {
           </div>
         )}
       </header>
-      {wide && searchOpen && <div className="top-search"><SearchBox direction="down" autoFocus onDone={() => setSearchOpen(false)} /></div>}
-
+      <div className={wide ? 'layout' : 'layout single'}>
+      {wide && (
+        <aside className="sidebar" aria-label="Main">
+          <SearchBox direction="down" className="side-search" />
+          <ul>
+            {sideItems.map((i) => (
+              <li key={i.id}>
+                <button type="button" className={`side-item${isHere(i) ? ' current' : ''}`} aria-current={isHere(i) ? 'page' : undefined} onClick={() => goTo(i.path)}>
+                  <Icon name={i.icon} size={20} /><span>{i.label}</span>
+                  {i.count > 0 && <span className="badge-count static">{i.count}</span>}
+                </button>
+              </li>
+            ))}
+          </ul>
+          <button type="button" className="side-item logout" onClick={user ? doLogout : () => goTo('/login')}>
+            <Icon name={user ? 'logout' : 'login'} size={20} /><span>{user ? 'Log out' : 'Log in'}</span>
+          </button>
+        </aside>
+      )}
+      <div className="content">
       <main id="main">{page}</main>
 
       <div className="page-end">
@@ -210,6 +223,8 @@ export default function App() {
           <p>&copy; {new Date().getFullYear()} {config?.businessName ?? 'Acacia Studio'}. Created by Anade Acharo.{' '}
             <a href={PORTFOLIO_URL} rel="noopener">Portfolio</a> &middot; <a href={SOURCE_URL} rel="noopener">Source code</a></p>
         </footer>
+      </div>
+      </div>
       </div>
       <ScrollThumb />
     </ConfigContext.Provider>

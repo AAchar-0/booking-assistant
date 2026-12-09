@@ -26,7 +26,6 @@ test('hash routes round-trip', () => {
 });
 
 import { addMonths, dayInZone, monthGrid, monthTitle, splitBrand, timeInZone } from '../src/format.js';
-import { iconColumns } from '../src/layout.js';
 
 test('a month grid starts on Monday and every row has seven cells', () => {
   const rows = monthGrid('2026-12');            // 1 Dec 2026 is a Tuesday
@@ -50,11 +49,4 @@ test('a booking time is placed on the right day in the business time zone', () =
 test('the brand name splits into a boxed word and the rest', () => {
   assert.deepEqual(splitBrand('Acacia Studio'), ['Acacia', 'Studio']);
   assert.deepEqual(splitBrand('Solo'), ['Solo', '']);
-});
-
-test('icons fill every cell of the grid, or fit one row', () => {
-  assert.equal(iconColumns(5, 8), 5);
-  assert.equal(iconColumns(10, 6), 5);       // 5 x 2
-  assert.equal(iconColumns(9, 6), 3);        // 3 x 3
-  assert.equal(iconColumns(7, 6), 6);        // no even split: the caller shrinks the cells
 });
