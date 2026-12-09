@@ -27,7 +27,10 @@ const THEME_KEY = 'booking.theme';
 function useHashRoute() {
   const [route, setRoute] = useState(() => parseHash(window.location.hash));
   useEffect(() => {
-    const onChange = () => { setRoute(parseHash(window.location.hash)); window.scrollTo(0, 0); };
+    const onChange = () => {
+      const next = parseHash(window.location.hash);
+      setRoute((old) => { if (old.path !== next.path) window.scrollTo(0, 0); return next; });   // typing in the search box changes the address but must not jump the page
+    };
     window.addEventListener('hashchange', onChange);
     return () => window.removeEventListener('hashchange', onChange);
   }, []);
@@ -64,15 +67,6 @@ export default function App() {
   const [menu, setMenu] = useState(false);
   const [unread, setUnread] = useState(0);
   const menuRef = useRef(null);
-  const [scrolled, setScrolled] = useState(false);
-
-  // The header fades a little while the page is scrolled; it stays at the top.
-  useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 8);
-    onScroll();
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, []);
   // On phones the bottom block is fixed; its height is measured so the page never hides behind it.
   useEffect(() => {
     const dock = document.querySelector('.page-end');
@@ -179,7 +173,7 @@ export default function App() {
   return (
     <ConfigContext.Provider value={value}>
       <a className="skip-link" href="#main">Skip to content</a>
-      <header className={`site-header${scrolled && !menu ? ' scrolled' : ''}`}>
+      <header className="site-header">
         <a className="brand" href="#/" aria-label={`${config?.businessName ?? 'Acacia Studio'}, home`}>
           <span className="brand-box">{brandA}</span>{brandB && <span className="brand-rest">{brandB}</span>}
         </a>
