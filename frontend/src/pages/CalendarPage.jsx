@@ -1,8 +1,8 @@
 // A month calendar of bookings. Customers see their own; staff see the bookings assigned to them (the server decides, not this page).
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
-import { useConfig } from '../context.js';
+import { go, useConfig } from '../context.js';
 import { addMonths, dayInZone, formatDate, timeInZone } from '../format.js';
 import { Notice, Spinner, errorText } from '../ui.jsx';
 import Icon from '../icons.jsx';
@@ -16,86 +16,106 @@ export const STATUS_KEY = [
   { status: 'CANCELLED', label: 'Cancelled' },
 ];
 
+/** Every booking this person can see, a year either side of today. The lists and the booking page use the same set as the calendar. */
+export function loadAllBookings(staff, today) {
+  const path = staff ? `/admin/bookings?${new URLSearchParams({ from: addMonths(today.slice(0, 7), -12) + '-01', to: addMonths(today.slice(0, 7), 13) + '-01' })}` : '/bookings/mine';
+  return api(path).then((r) => r.bookings);
+}
+
 export function BookingsCalendar({ staff, version = 0 }) {
   const config = useConfig();
-  const [month, setMonth] = useState(config.today.slice(0, 7));
   const [rows, setRows] = useState(null);
-  const [day, setDay] = useState(null);
-  const [filter, setFilter] = useState(null); // a status picked in the key
-  const [open, setOpen] = useState(null);     // one booking opened from the key's list
   const [error, setError] = useState('');
+  useEffect(() => { loadAllBookings(staff, config.today).then((r) => { setRows(r); setError(''); }).catch((e) => setError(errorText(e))); }, [staff, version, config.today]);
 
-  const load = useCallback(() => {
-    const path = staff
-      ? `/admin/bookings?${new URLSearchParams({ from: `${addMonths(month, -1)}-20`, to: `${addMonths(month, 1)}-10` })}`
-      : '/bookings/mine';
-    api(path).then((r) => { setRows(r.bookings); setError(''); }).catch((e) => setError(errorText(e)));
-  }, [staff, month]);
-  useEffect(load, [load, version]);
-
-  const live = rows ?? [];
   const byDay = useMemo(() => {
     const m = new Map();
-    for (const b of live) { const d = dayInZone(b.startsAt, config.timezone); m.set(d, [...(m.get(d) ?? []), b]); }
-    for (const list of m.values()) list.sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+    for (const b of rows ?? []) { const d = dayInZone(b.startsAt, config.timezone); m.set(d, [...(m.get(d) ?? []), b]); }
     return m;
-  }, [live, config.timezone]);
-
-  const picked = day ? byDay.get(day) ?? [] : [];
+  }, [rows, config.timezone]);
   const marks = useMemo(() => Object.fromEntries([...byDay].map(([d, list]) => [d, list.map((b) => b.status)])), [byDay]);
-  const listed = filter ? live.filter((b) => b.status === filter).sort((a, b) => a.startsAt.localeCompare(b.startsAt)) : [];
-  const keyName = STATUS_KEY.find((k) => k.status === filter)?.label;
+  const count = (status) => (rows ?? []).filter((b) => b.status === status).length;
+
   return (
     <>
       <Notice kind="error">{error}</Notice>
       {!rows && !error && <Spinner />}
-      <Calendar selected={day} today={config.today} marks={marks} onPick={(d) => { setDay(d); setFilter(null); setOpen(null); }} onMonth={setMonth} />
-      <ul className="cal-key" aria-label="Colour key">
-        {STATUS_KEY.map((k) => (
-          <li key={k.status}>
-            <button type="button" className={`key-button${filter === k.status ? ' on' : ''}`} aria-pressed={filter === k.status}
-              onClick={() => { setFilter(filter === k.status ? null : k.status); setOpen(null); }}>
-              <i className={`dot st-${k.status.toLowerCase()}`} />{k.label} ({live.filter((b) => b.status === k.status).length})
-            </button>
-          </li>
-        ))}
-      </ul>
-      <p className="muted small">Colours show the status of the bookings on a date. Select a date, or a colour above to list every booking with that status.</p>
-      {filter && !open && (
-        <div className="panel">
-          <h2>{keyName}</h2>
-          {listed.length === 0 && <p>Nothing here for these dates.</p>}
-          <ul className="key-list">
-            {listed.map((b) => (
-              <li key={b.id}>
-                <button type="button" className="key-item" onClick={() => setOpen(b)}>
-                  <strong>{b.serviceName}</strong>
-                  <span className="muted small">{formatDate(dayInZone(b.startsAt, config.timezone))} · {timeInZone(b.startsAt, config.timezone)}{staff ? ` · ${b.customerName}` : ''}</span>
+      <div className="cal-layout">
+        <Calendar today={config.today} marks={marks} onPick={(d) => go('/list', { date: d })} />
+        <div className="cal-side">
+          <h2 className="cal-key-title">Key</h2>
+          <ul className="cal-key" aria-label="Colour key">
+            {STATUS_KEY.map((k) => (
+              <li key={k.status}>
+                <button type="button" className="key-button" onClick={() => go('/list', { status: k.status })}>
+                  <i className={`dot st-${k.status.toLowerCase()}`} />{k.label} ({count(k.status)})
                 </button>
               </li>
             ))}
           </ul>
+          <p className="muted small">Colours show the status of the bookings on a date. Select a date, or a colour, to open the list.</p>
         </div>
-      )}
-      {filter && open && (
-        <div className="panel">
-          <p><button type="button" className="icon-button" aria-label={`Back to the ${keyName} list`} onClick={() => setOpen(null)}><Icon name="left" size={22} /></button></p>
-          <BookingDetail booking={open} admin={staff} />
-        </div>
-      )}
-      {day && !filter && (
-        <div className="panel">
-          <h2>{formatDate(day)}</h2>
-          {picked.length === 0 && <p>No bookings on this day.</p>}
-          {picked.map((b) => (
-            <div key={b.id} className="day-item">
-              {staff && <p className="time-line"><strong>{timeInZone(b.startsAt, config.timezone)}</strong></p>}
-              <BookingDetail booking={b} admin={staff} />
-            </div>
-          ))}
-        </div>
-      )}
+      </div>
     </>
+  );
+}
+
+function BackArrow({ label = 'Back' }) {
+  return <p><button type="button" className="icon-button" aria-label={label} onClick={() => (window.history.length > 1 ? window.history.back() : go('/calendar'))}><Icon name="left" size={24} /></button></p>;
+}
+
+/** A list of bookings, opened from a calendar date or from a colour in the key. */
+export function BookingListPage({ params }) {
+  const { user, ready } = useAuth();
+  const config = useConfig();
+  const [rows, setRows] = useState(null);
+  const [error, setError] = useState('');
+  const staff = user?.role === 'ADMIN' || user?.role === 'OWNER';
+  useEffect(() => { if (user) loadAllBookings(staff, config.today).then(setRows).catch((e) => setError(errorText(e))); }, [user, staff, config.today]);
+  if (!ready) return <Spinner />;
+  if (!user) return <section><p><a className="button" href="#/login">Log in</a> to see your bookings.</p></section>;
+  const key = STATUS_KEY.find((k) => k.status === params.status);
+  const list = (rows ?? []).filter((b) => (params.date ? dayInZone(b.startsAt, config.timezone) === params.date : b.status === params.status))
+    .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+  return (
+    <section>
+      <BackArrow />
+      <h1>{params.date ? formatDate(params.date) : key?.label ?? 'Bookings'}</h1>
+      <Notice kind="error">{error}</Notice>
+      {!rows && !error && <Spinner />}
+      {rows && list.length === 0 && <p>{params.date ? 'No bookings on this day.' : 'No bookings with this status.'}</p>}
+      <ul className="key-list">
+        {list.map((b) => (
+          <li key={b.id}>
+            <button type="button" className="key-item" onClick={() => go('/booking', { id: b.id })}>
+              <strong>{b.serviceName} <span className={`badge badge-${b.status.toLowerCase()}`}>{b.status.replace('_', ' ')}</span></strong>
+              <span className="muted small">{params.date ? '' : `${formatDate(dayInZone(b.startsAt, config.timezone))} · `}{timeInZone(b.startsAt, config.timezone)}{staff ? ` · ${b.customerName}` : ''}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** One booking in full: service, time, staff, the customer (for staff), note and status. */
+export function BookingPage({ params }) {
+  const { user, ready } = useAuth();
+  const config = useConfig();
+  const [booking, setBooking] = useState(undefined);
+  const [error, setError] = useState('');
+  const staff = user?.role === 'ADMIN' || user?.role === 'OWNER';
+  useEffect(() => { if (user) loadAllBookings(staff, config.today).then((r) => setBooking(r.find((b) => b.id === Number(params.id)) ?? null)).catch((e) => setError(errorText(e))); }, [user, staff, params.id, config.today]);
+  if (!ready) return <Spinner />;
+  if (!user) return <section><p><a className="button" href="#/login">Log in</a> to see this booking.</p></section>;
+  return (
+    <section>
+      <BackArrow />
+      <Notice kind="error">{error}</Notice>
+      {booking === undefined && !error && <Spinner />}
+      {booking === null && <p>Booking not found.</p>}
+      {booking && <div className="panel"><BookingDetail booking={booking} admin={staff} /></div>}
+    </section>
   );
 }
 

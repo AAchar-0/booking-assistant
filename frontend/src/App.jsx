@@ -19,6 +19,7 @@ import ProfilePage from './pages/ProfilePage.jsx';
 import AuthPage from './pages/AuthPage.jsx';
 import AdminPage from './pages/AdminPage.jsx';
 import AssistantPage from './pages/AssistantPage.jsx';
+import { BookingListPage, BookingPage } from './pages/CalendarPage.jsx';
 import ServicePage from './pages/ServicePage.jsx';
 
 const PORTFOLIO_URL = import.meta.env.VITE_PORTFOLIO_URL || 'https://aachar-0.github.io/';
@@ -131,6 +132,8 @@ export default function App() {
   } else {
     const bumped = () => setBookingsVersion((n) => n + 1);
     switch (route.path) {
+      case '/list': page = <BookingListPage params={route.params} />; break;
+      case '/booking': page = <BookingPage params={route.params} />; break;
       case '/service': page = <ServicePage params={route.params} />; break;
       case '/book': page = <BookPage params={route.params} onBooked={bumped} />; break;
       case '/mine': page = <MyBookingsPage version={bookingsVersion} />; break;
@@ -171,7 +174,7 @@ export default function App() {
     { id: 'services', icon: 'list', label: 'Services', path: '/', also: ['/book', '/service'] },
     { id: 'categories', icon: 'grid', label: 'Categories', path: '/categories' },
     ...(isStaff ? [] : [{ id: 'mine', icon: 'book', label: 'My bookings', path: '/mine' }]),
-    { id: 'calendar', icon: 'calendar', label: isStaff ? 'Schedule' : 'Calendar', path: '/calendar' },
+    { id: 'calendar', icon: 'calendar', label: isStaff ? 'Schedule' : 'Calendar', path: '/calendar', also: ['/list', '/booking'] },
     { id: 'chat', icon: 'chat', label: isStaff ? 'Customer chats' : 'Chat', path: '/chat' },
     { id: 'notifications', icon: 'bell', label: 'Notifications', path: '/notifications', count: unread },
     { id: 'ai', icon: 'bot', label: 'Ask AI', path: '/assistant' },
