@@ -4,6 +4,7 @@ import { api } from '../api.js';
 import { go } from '../context.js';
 import { formatMoney } from '../format.js';
 import { Notice, Spinner, errorText } from '../ui.jsx';
+import Icon from '../icons.jsx';
 import Carousel from '../components/Carousel.jsx';
 import { ServiceActions } from '../components/ServiceCard.jsx';
 
@@ -19,7 +20,7 @@ export default function ServicePage({ params }) {
   if (service === null) return <section><h1>Service not found</h1><p><a href="#/">Back to the services</a></p></section>;
   return (
     <section className="service-page">
-      <p><button type="button" className="link-button" onClick={() => (window.history.length > 1 ? window.history.back() : go('/'))}>Back</button></p>
+      <p><button type="button" className="icon-button" aria-label="Back" onClick={() => (window.history.length > 1 ? window.history.back() : go('/'))}><Icon name="left" size={24} /></button></p>
       <Carousel media={service.media} name={service.name} />
       <h1>{service.name}</h1>
       {service.description && <p>{service.description}</p>}

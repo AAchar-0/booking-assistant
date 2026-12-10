@@ -5,9 +5,11 @@ import { addMonths, monthGrid, monthTitle } from '../format.js';
 
 const DAYS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
 
-export default function Calendar({ selected, marked = [], min, max, today, onPick, onMonth }) {
+export default function Calendar({ selected, marked = [], marks = null, min, max, today, onPick, onMonth }) {
   const [month, setMonth] = useState((selected || today || min || new Date().toISOString().slice(0, 10)).slice(0, 7));
-  const set = new Set(marked);
+  // marks: { '2026-12-10': ['CONFIRMED', 'NO_SHOW'] } colours a day by its most important status and adds a dot per status.
+  const set = new Set(marks ? Object.keys(marks) : marked);
+  const primary = (list) => ['NO_SHOW', 'CONFIRMED', 'COMPLETED', 'CANCELLED'].find((s) => list.includes(s)) ?? list[0];
   const move = (d) => { const next = addMonths(month, d); setMonth(next); onMonth?.(next); };
   return (
     <div className="calendar">
@@ -21,10 +23,13 @@ export default function Calendar({ selected, marked = [], min, max, today, onPic
         {monthGrid(month).flat().map((d, i) => {
           if (!d) return <span key={`p${i}`} className="cal-pad" />;
           const off = (min && d < min) || (max && d > max);
-          const cls = ['cal-day', set.has(d) ? 'marked' : '', d === selected ? 'selected' : '', d === today ? 'today' : ''].join(' ');
+          const cls = ['cal-day', set.has(d) ? 'marked' : '', marks?.[d] ? `st-${primary(marks[d]).toLowerCase()}` : '', d === selected ? 'selected' : '', d === today ? 'today' : ''].join(' ');
           return (
             <button key={d} type="button" className={cls} disabled={off} aria-pressed={d === selected}
-              aria-label={`${d}${set.has(d) ? ', has bookings' : ''}`} onClick={() => onPick?.(d)}>{Number(d.slice(8))}</button>
+              aria-label={`${d}${set.has(d) ? ', has bookings' : ''}`} onClick={() => onPick?.(d)}>
+              {Number(d.slice(8))}
+              {marks?.[d] && <span className="dots" aria-hidden="true">{[...new Set(marks[d])].map((s) => <i key={s} className={`dot st-${s.toLowerCase()}`} />)}</span>}
+            </button>
           );
         })}
       </div>

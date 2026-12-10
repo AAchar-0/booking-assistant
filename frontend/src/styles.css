@@ -286,3 +286,22 @@ td.actions { flex-wrap: wrap; }
 .cover img, .cover video { height: auto; max-height: 340px; object-fit: contain; background: transparent; }
 .cards.packed .cover img, .cards.packed .cover video { width: 100%; height: auto; }
 @media (max-width: 799px) { .cards.packed { column-gap: .6rem; } .cover img, .cover video { max-height: 260px; } }
+
+/* ---- booking status colours: the calendar days, the dots and the key all use these ---- */
+:root { --st-confirmed: #1b7a3a; --st-completed: #2b6cb0; --st-no_show: #f08a00; --st-cancelled: #8a8f98; }
+.cal-day { position: relative; }
+.cal-day.marked.st-confirmed { background: var(--st-confirmed); color: #fff; }
+.cal-day.marked.st-completed { background: var(--st-completed); color: #fff; }
+.cal-day.marked.st-no_show { background: var(--st-no_show); color: #1d1100; }
+.cal-day.marked.st-cancelled { background: var(--st-cancelled); color: #111; }
+.cal-day .dots { position: absolute; left: 0; right: 0; bottom: 3px; display: flex; justify-content: center; gap: 2px; }
+.dot { display: inline-block; width: .5rem; height: .5rem; border-radius: 50%; border: 1.5px solid var(--panel); flex: none; }
+.dot.st-confirmed { background: var(--st-confirmed); } .dot.st-completed { background: var(--st-completed); }
+.dot.st-no_show { background: var(--st-no_show); } .dot.st-cancelled { background: var(--st-cancelled); }
+.cal-key { list-style: none; padding: 0; margin: .75rem 0 .4rem; display: flex; flex-wrap: wrap; gap: .5rem; }
+.key-button { display: inline-flex; align-items: center; gap: .45rem; font: inherit; font-size: .82rem; font-weight: 700; padding: .3rem .7rem; border: 2px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); cursor: pointer; }
+.key-button .dot { width: .85rem; height: .85rem; border: 0; }
+.key-button.on { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
+.key-list { list-style: none; padding: 0; margin: 0; display: grid; gap: .5rem; }
+.key-item { display: flex; flex-direction: column; align-items: flex-start; gap: .1rem; width: 100%; text-align: left; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: .55rem .75rem; cursor: pointer; }
+.key-item:hover { border-color: var(--accent); }
