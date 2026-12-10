@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../auth.jsx';
 import { go } from '../context.js';
 import { errorText, Notice, Spinner } from '../ui.jsx';
+import PackedGrid from '../components/PackedGrid.jsx';
 import ServiceCard from '../components/ServiceCard.jsx';
 import { loadCatalog, matchServices } from '../components/SearchBox.jsx';
 
@@ -52,9 +53,9 @@ export default function ServicesPage({ params }) {
       {!data && !error && <Spinner />}
       {data && list.length === 0 && <p>Nothing matches. Try another word.</p>}
       {list.length > 0 && (
-        <ul className="cards">
+        <PackedGrid>
           {list.map(({ s: sv, c }) => <ServiceCard key={sv.id} service={sv} categoryName={c?.name} categoryIcon={c?.icon} />)}
-        </ul>
+        </PackedGrid>
       )}
     </>
   );

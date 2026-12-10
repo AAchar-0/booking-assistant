@@ -242,9 +242,7 @@ td.actions { white-space: nowrap; display: flex; gap: .4rem; }
 @media (max-width: 799px) {
   .cards:not(.tiles) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
   .card.service { padding: .5rem; }
-  .card.service:has(.cover) { min-height: 44vh; min-height: 44dvh; }
-  .card.service .cover { flex: 1 1 auto; min-height: 22dvh; margin: 0 0 .4rem; }
-  .card.service .cover img, .card.service .cover video { height: 100%; max-height: none; min-height: 22dvh; }
+  .card.service .cover { margin: 0 0 .4rem; }
   .card.service h2 { font-size: .95rem; margin: 0 0 .15rem; }
   .card.service p { font-size: .8rem; margin: .1rem 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .card.service .btn-row { flex-direction: column; align-items: stretch; gap: .3rem; }
@@ -268,11 +266,11 @@ td.actions { flex-wrap: wrap; }
 .chip-list li { flex-wrap: wrap; row-gap: .25rem; column-gap: .6rem; }
 .chip-list li .check { margin: 0; padding: .15rem 0; }
 
-.carousel { position: relative; margin: 0 0 1rem; border-radius: 12px; overflow: hidden; background: var(--line); }
-.carousel-track { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; -webkit-overflow-scrolling: touch; outline-offset: -3px; }
+.carousel { position: relative; margin: 0 0 .75rem; border-radius: 12px; overflow: hidden; background: var(--panel); border: 1px solid var(--line); }
+.carousel-track { display: flex; align-items: flex-start; overflow-x: auto; overflow-y: hidden; transition: height .2s; scroll-snap-type: x mandatory; scrollbar-width: none; -webkit-overflow-scrolling: touch; outline-offset: -3px; }
 .carousel-track::-webkit-scrollbar { display: none; }
-.carousel .slide { flex: 0 0 100%; margin: 0; scroll-snap-align: center; scroll-snap-stop: always; display: flex; flex-direction: column; background: var(--panel); }
-.carousel .slide img, .carousel .slide video { width: 100%; height: min(60vh, 460px); object-fit: contain; background: #000; display: block; }
+.carousel .slide { flex: 0 0 100%; min-width: 0; margin: 0; scroll-snap-align: center; scroll-snap-stop: always; display: flex; flex-direction: column; background: var(--panel); }
+.carousel .slide img, .carousel .slide video { width: auto; max-width: 100%; height: auto; max-height: min(62vh, 520px); margin: 0 auto; display: block; }
 .carousel .slide figcaption { padding: .5rem .75rem; font-size: .9rem; color: var(--muted); }
 .carousel-count { position: absolute; top: .5rem; right: .5rem; background: var(--brand); color: var(--brand-ink); font-weight: 700; font-size: .8rem; padding: .1rem .55rem; border-radius: 6px; }
 .carousel-arrow { position: absolute; top: 50%; transform: translateY(-50%); width: 2.4rem; height: 2.4rem; display: grid; place-items: center; border: 0; border-radius: 8px; background: var(--brand); color: var(--brand-ink); cursor: pointer; }
@@ -280,3 +278,11 @@ td.actions { flex-wrap: wrap; }
 .carousel-arrow:disabled { opacity: .45; cursor: default; }
 @media (pointer: coarse) { .carousel-arrow { display: none; } }
 .service-page { max-width: 46rem; }
+
+/* The services grid: rows are 8px tall and each card takes as many as it needs, so the browser packs the cards tightly.
+   A wide picture takes two columns. Cards that fit a hole earlier in the grid move up into it. */
+.cards.packed { grid-auto-rows: 8px; grid-auto-flow: row dense; gap: 0 1rem; align-items: start; }
+.cards.packed > .card { align-self: start; margin: 0; }
+.cover img, .cover video { height: auto; max-height: 340px; object-fit: contain; background: transparent; }
+.cards.packed .cover img, .cards.packed .cover video { width: 100%; height: auto; }
+@media (max-width: 799px) { .cards.packed { column-gap: .6rem; } .cover img, .cover video { max-height: 260px; } }

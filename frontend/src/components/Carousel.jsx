@@ -8,7 +8,19 @@ export default function Carousel({ media, name = '' }) {
   const items = (media ?? []).filter((m) => m.kind === 'IMAGE' || m.kind === 'VIDEO');
   const track = useRef(null);
   const [index, setIndex] = useState(0);
+  const [height, setHeight] = useState(0);
+  const slides = useRef([]);
   useEffect(() => { setIndex(0); if (track.current) track.current.scrollLeft = 0; }, [items.length]);
+  // The frame is as tall as the picture or video being shown, so there is no empty space around it.
+  useEffect(() => {
+    const el = slides.current[index];
+    if (!el) return undefined;
+    const fit = () => setHeight(el.offsetHeight);
+    fit();
+    const watcher = new ResizeObserver(fit);
+    watcher.observe(el);
+    return () => watcher.disconnect();
+  }, [index, items.length]);
   if (items.length === 0) return null;
 
   const show = (n) => {
@@ -29,9 +41,9 @@ export default function Carousel({ media, name = '' }) {
 
   return (
     <div className="carousel" role="group" aria-roledescription="carousel" aria-label={`Pictures and videos of ${name}`}>
-      <div className="carousel-track" ref={track} onScroll={onScroll} onKeyDown={onKey} tabIndex={0}>
+      <div className="carousel-track" style={height ? { height } : undefined} ref={track} onScroll={onScroll} onKeyDown={onKey} tabIndex={0}>
         {items.map((m, i) => (
-          <figure key={m.id} className="slide" aria-label={`${i + 1} of ${items.length}`}>
+          <figure key={m.id} ref={(el) => { slides.current[i] = el; }} className="slide" aria-label={`${i + 1} of ${items.length}`}>
             {m.kind === 'IMAGE'
               ? <img src={mediaUrl(m.id)} alt={m.description || `${name}, picture ${i + 1}`} loading={i === 0 ? 'eager' : 'lazy'} />
               : <video src={mediaUrl(m.id)} controls preload="metadata" playsInline />}
