@@ -76,7 +76,15 @@ export function createStudioService({ repo, config }) {
     return person ? [person.id] : [];
   }
 
+  /** The owner can always manage services; an admin only while the owner has not switched that off. */
+  function assertCanManage(user) {
+    if (user.role === 'OWNER') return;
+    if (user.role === 'ADMIN' && user.canManageServices !== false) return;
+    throw forbidden('The owner has not given you permission to add or change services.');
+  }
+
   async function mayEditService(user, serviceId) {
+    assertCanManage(user);
     const service = await repo.getService(serviceId);
     if (!service) throw notFound('Service not found.');
     if (user.role !== 'OWNER' && service.createdBy !== user.id) throw forbidden('You can only change services you added.');
@@ -104,7 +112,18 @@ export function createStudioService({ repo, config }) {
   const sideOf = (thread, user) => (thread.customerId === user.id ? 'customer' : thread.adminId === user.id ? 'admin' : null);
 
   return {
-    ensureStaff, calendarScope, mayEditService,
+    ensureStaff, calendarScope, mayEditService, assertCanManage,
+
+    /**
+     * A service posted by the owner is taken by the admins, never by the owner (the app gives the owner no duties).
+     * Called after the owner creates a service, and again when a new admin is added.
+     */
+    async shareWithAdmins(serviceId) {
+      for (const a of await repo.listUsersByRole(['ADMIN'])) {
+        const person = await ensureStaff(a);
+        await repo.linkStaffService(person.id, serviceId);
+      }
+    },
 
     // ---- what customers see: services with their pictures, videos and category
     async catalog({ includeInactive = false, onlyCreatedBy } = {}) {
@@ -177,8 +196,10 @@ export function createStudioService({ repo, config }) {
       if (!person) throw notFound('No account with that email. Ask them to create an account first.');
       if (person.role === 'OWNER') throw conflict('ALREADY_OWNER', 'That account is the owner already.');
       const updated = await repo.setUserRole(person.id, 'ADMIN');
-      await ensureStaff(updated);
-      return { id: updated.id, email: updated.email, fullName: updated.fullName, role: updated.role };
+      const staffPerson = await ensureStaff(updated);
+      const owners = new Set((await repo.listUsersByRole(['OWNER'])).map((o) => o.id));
+      for (const sv of await repo.listServices({ includeInactive: true })) if (owners.has(sv.createdBy)) await repo.linkStaffService(staffPerson.id, sv.id);
+      return { id: updated.id, email: updated.email, fullName: updated.fullName, role: updated.role, canManageServices: updated.canManageServices !== false };
     },
     async removeAdmin({ id }) {
       const person = await repo.findUserById(id);
@@ -186,7 +207,12 @@ export function createStudioService({ repo, config }) {
       await repo.setUserRole(id, 'CUSTOMER');
     },
     async listAdmins() {
-      return (await repo.listUsersByRole(['ADMIN', 'OWNER'])).map((u) => ({ id: u.id, email: u.email, fullName: u.fullName, role: u.role }));
+      return (await repo.listUsersByRole(['ADMIN', 'OWNER'])).map((u) => ({ id: u.id, email: u.email, fullName: u.fullName, role: u.role, canManageServices: u.role === 'OWNER' || u.canManageServices !== false }));
+    },
+    async setAdminPermissions({ id, canManageServices }) {
+      const person = await repo.findUserById(id);
+      if (!person || person.role !== 'ADMIN') throw notFound('Admin not found.');
+      await repo.setCanManageServices(id, canManageServices);
     },
 
     // ---- chat

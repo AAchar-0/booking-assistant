@@ -7,7 +7,7 @@ import { RepoError } from './RepoError.js';
 
 const iso = (value) => (value instanceof Date ? value.toISOString() : value);
 
-const mapUser = (r) => r && { id: r.id, email: r.email, passwordHash: r.password_hash, fullName: r.full_name, role: r.role, createdAt: iso(r.created_at), emailVerifiedAt: iso(r.email_verified_at) };
+const mapUser = (r) => r && { id: r.id, email: r.email, passwordHash: r.password_hash, fullName: r.full_name, role: r.role, createdAt: iso(r.created_at), emailVerifiedAt: iso(r.email_verified_at), canManageServices: r.can_manage_services !== false };
 const mapService = (r) => r && { id: r.id, name: r.name, description: r.description, durationMinutes: r.duration_minutes,
   priceCents: r.price_cents, currency: r.currency.trim(), active: r.active, categoryId: r.category_id, keywords: r.keywords,
   linkText: r.link_text, linkUrl: r.link_url, showMinutes: r.show_minutes, createdBy: r.created_by };
@@ -56,6 +56,11 @@ export function createPgRepo(databaseUrl, { ssl } = {}) {
     },
     async findUserByEmail(email) {
       const { rows } = await q('SELECT * FROM users WHERE lower(email) = lower($1)', [email]);
+      return mapUser(rows[0]);
+    },
+    async setCanManageServices(id, flag) {
+      const { rows } = await q('UPDATE users SET can_manage_services = $2 WHERE id = $1 RETURNING *', [id, !!flag]);
+      if (!rows.length) throw new RepoError('NOT_FOUND');
       return mapUser(rows[0]);
     },
     async findUserById(id) {

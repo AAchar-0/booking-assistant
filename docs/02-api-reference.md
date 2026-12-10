@@ -56,6 +56,7 @@ curl.exe -X POST http://localhost:8080/api/auth/register -H "Content-Type: appli
 | POST `/api/admin/services/:id/media?description=...` | staff | Raw file body (JPEG, PNG, WebP up to 1 MB; MP4, WebM up to 25 MB and 1 minute). The optional `description` is a caption. A longer video is refused with a message saying how long it is. |
 | POST `/api/admin/services/:id/video-link`, DELETE `/api/admin/media/:id` | staff | Add a video link; remove a file. |
 | POST/DELETE `/api/owner/categories`, GET/POST/DELETE `/api/owner/admins` | owner | Categories and staff. |
+| PATCH `/api/owner/admins/:id` | owner | Body `{ "canManageServices": true/false }`: lets an admin add and edit services, or not. |
 | GET `/api/notifications`, `/api/notifications/unread`, POST `/api/notifications/read` | signed in | The bell. |
 | GET/POST `/api/chat/threads`, GET/POST `/api/chat/threads/:id/messages` | signed in | Chat. |
 | GET `/api/admin/bookings` | staff | Staff see only bookings assigned to them; the owner sees all. |

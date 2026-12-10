@@ -107,7 +107,10 @@ a { color: var(--accent); }
 .site-footer { text-align: center; padding: .15rem 1rem .2rem; color: var(--muted); font-size: .62rem; line-height: 1.25; border-top: 1px solid var(--line); width: 100%; background: var(--bg); }
 .site-footer p { margin: 0; } .site-footer a { font-weight: 600; }
 @media (min-width: 800px) { .site-footer { border-top: 1px solid var(--line); padding-top: 1rem; margin-top: 1rem; } }
-@media (min-width: 800px) { .sidebar { position: sticky; top: 3rem; align-self: flex-start; min-height: calc(100vh - 6rem); } }
+@media (min-width: 800px) {
+  .sidebar { position: sticky; top: 3rem; align-self: flex-start; min-height: calc(100vh - 6rem); max-height: calc(100vh - 3.5rem); overflow-y: auto; overscroll-behavior: contain; }
+  .side-search-wrap { position: sticky; top: 0; z-index: 6; background: var(--bg); margin-top: -1rem; padding: 1rem 0 .5rem; }
+}
 
 /* ---- buttons: small, solid, never see-through ---- */
 .button, button.button { display: inline-flex; align-items: center; justify-content: center; gap: .4rem; font: inherit; font-weight: 600; font-size: .92rem; background: var(--accent); color: var(--accent-ink); border: 0; border-radius: 8px; padding: .45rem 1rem; min-height: 2.4rem; cursor: pointer; text-decoration: none; }
@@ -247,3 +250,33 @@ td.actions { white-space: nowrap; display: flex; gap: .4rem; }
   .card.service .btn-row { flex-direction: column; align-items: stretch; gap: .3rem; }
   .card.service .btn-row .button { width: 100%; min-height: 1.9rem; padding: .2rem .4rem; font-size: .78rem; }
 }
+
+/* ---- v2.6: one continuous grid, the service page, the picture carousel, spacing between buttons ---- */
+.cards { grid-auto-flow: row dense; }
+.card.clickable { cursor: pointer; display: flex; flex-direction: column; }
+.card.clickable:hover { border-color: var(--accent); }
+.card-category { display: inline-flex; align-items: center; gap: .3rem; align-self: flex-start; font-size: .72rem; font-weight: 700; color: var(--muted); margin-bottom: .15rem; }
+.card.service h2 a { color: inherit; text-decoration: none; }
+.card.service h2 a:hover { text-decoration: underline; }
+.cover { position: relative; }
+.cover-count { position: absolute; right: .4rem; bottom: .4rem; background: var(--brand); color: var(--brand-ink); font-size: .72rem; font-weight: 700; padding: .05rem .45rem; border-radius: 6px; }
+.btn-row { margin-top: .6rem; }
+.btn-row:first-child { margin-top: 0; }
+.btn-row + .btn-row, .poster-note + .btn-row { margin-top: .6rem; }
+.btn-row > * { margin: 0; }
+td.actions { flex-wrap: wrap; }
+.chip-list li { flex-wrap: wrap; row-gap: .25rem; column-gap: .6rem; }
+.chip-list li .check { margin: 0; padding: .15rem 0; }
+
+.carousel { position: relative; margin: 0 0 1rem; border-radius: 12px; overflow: hidden; background: var(--line); }
+.carousel-track { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; -webkit-overflow-scrolling: touch; outline-offset: -3px; }
+.carousel-track::-webkit-scrollbar { display: none; }
+.carousel .slide { flex: 0 0 100%; margin: 0; scroll-snap-align: center; scroll-snap-stop: always; display: flex; flex-direction: column; background: var(--panel); }
+.carousel .slide img, .carousel .slide video { width: 100%; height: min(60vh, 460px); object-fit: contain; background: #000; display: block; }
+.carousel .slide figcaption { padding: .5rem .75rem; font-size: .9rem; color: var(--muted); }
+.carousel-count { position: absolute; top: .5rem; right: .5rem; background: var(--brand); color: var(--brand-ink); font-weight: 700; font-size: .8rem; padding: .1rem .55rem; border-radius: 6px; }
+.carousel-arrow { position: absolute; top: 50%; transform: translateY(-50%); width: 2.4rem; height: 2.4rem; display: grid; place-items: center; border: 0; border-radius: 8px; background: var(--brand); color: var(--brand-ink); cursor: pointer; }
+.carousel-arrow.prev { left: .5rem; } .carousel-arrow.next { right: .5rem; }
+.carousel-arrow:disabled { opacity: .45; cursor: default; }
+@media (pointer: coarse) { .carousel-arrow { display: none; } }
+.service-page { max-width: 46rem; }

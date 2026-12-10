@@ -330,3 +330,25 @@ test('save buttons are refused without the picture check, but Hide and Show are 
   assert.equal((await call('PATCH', `/admin/services/${made.id}`, { token: host.token, body: { active: false } })).status, 200);
   assert.equal((await call('PATCH', `/admin/services/${made.id}`, { token: host.token, body: { name: 'Edited' }, plain: true })).status, 400);
 });
+
+test('the owner may do what admins do, is never given bookings, and can switch off an admin\'s service editing', async () => {
+  const owner = await staffToken('OWNER', 'boss10@example.com', 'Main Admin 9');
+  const host = await staffToken('ADMIN', 'host12@example.com', 'Hana Host');
+  const made = await call('POST', '/admin/services', { token: owner.token, body: { name: 'Owner made', priceCents: 100, durationMinutes: 30 } });
+  assert.equal(made.status, 201, 'the owner can add services');
+  const ownStaff = await world.repo.findStaffByUserId(owner.id);
+  assert.ok(!ownStaff || ownStaff.active === false, 'the owner is never given a staff record that takes bookings');
+  assert.equal((await call('PATCH', `/admin/services/${made.json.service.id}`, { token: host.token, body: { name: 'Not mine' } })).status, 403, 'admins change only their own services');
+  const mine = (await call('POST', '/admin/services', { token: host.token, body: { name: 'Hana service', priceCents: 5, durationMinutes: 30 } })).json.service;
+  assert.equal((await call('PATCH', `/admin/services/${mine.id}`, { token: host.token, body: { name: 'Renamed by admin' } })).status, 200, 'admins may edit their own by default');
+
+  const off = await call('PATCH', `/owner/admins/${host.id}`, { token: owner.token, body: { canManageServices: false } });
+  assert.equal(off.status, 200, JSON.stringify(off.json));
+  assert.equal((await call('POST', '/admin/services', { token: host.token, body: { name: 'Nope', priceCents: 1 } })).status, 403);
+  assert.equal((await call('PATCH', `/admin/services/${mine.id}`, { token: host.token, body: { name: 'Nope' } })).status, 403);
+  assert.equal((await call('PATCH', `/owner/admins/${host.id}`, { token: host.token, body: { canManageServices: true } })).status, 403, 'only the owner can switch it');
+  assert.equal((await call('PATCH', `/admin/services/${made.json.service.id}`, { token: owner.token, body: { name: 'Owner again' } })).status, 200);
+  const on = await call('PATCH', `/owner/admins/${host.id}`, { token: owner.token, body: { canManageServices: true } });
+  assert.equal(on.status, 200);
+  assert.equal((await call('POST', '/admin/services', { token: host.token, body: { name: 'Back again', priceCents: 1 } })).status, 201);
+});

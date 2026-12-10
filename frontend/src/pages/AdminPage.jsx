@@ -5,7 +5,7 @@ import { useConfig } from '../context.js';
 import { useAuth } from '../auth.jsx';
 import { addDays, formatDateTime, formatMoney } from '../format.js';
 import { Notice, Spinner, errorText } from '../ui.jsx';
-import { DateField, Select, StatusButton, useStatus } from '../components/Controls.jsx';
+import { Check, DateField, Select, StatusButton, useStatus } from '../components/Controls.jsx';
 import CaptchaField, { useCaptcha } from '../components/CaptchaField.jsx';
 import ServiceEditor from '../components/ServiceEditor.jsx';
 import { BookingsCalendar } from './CalendarPage.jsx';
@@ -71,12 +71,18 @@ function Bookings() {
   );
 }
 
-function Services() {
+function Services({ editId }) {
+  const { user } = useAuth();
+  const canManage = user.canManageServices !== false;
   const [data, setData] = useState(null);
   const [editing, setEditing] = useState(null);      // a service, 'new', or null
   const [error, setError] = useState('');
   const load = useCallback(() => { api('/admin/services').then(setData).catch((e) => setError(errorText(e))); }, []);
   useEffect(load, [load]);
+  // Coming from "Edit service" on a card: open that service as soon as the list has loaded.
+  useEffect(() => {
+    if (editId && data) { const found = data.services.find((s) => s.id === Number(editId)); if (found && canManage) setEditing(found); }
+  }, [editId, data, canManage]);
   async function toggle(s) {
     try { await api(`/admin/services/${s.id}`, { method: 'PATCH', body: { active: !s.active } }); load(); }
     catch (err) { setError(errorText(err)); }
@@ -86,7 +92,11 @@ function Services() {
     <>
       <Notice kind="error">{error}</Notice>
       {!data && !error && <Spinner />}
-      <p><button type="button" className="button" onClick={() => setEditing('new')}><Icon name="plus" size={18} />Add a service</button></p>
+      {canManage
+        ? <p><button type="button" className="button" onClick={() => setEditing('new')}><Icon name="plus" size={18} />Add a service</button></p>
+        : <Notice kind="info">The owner has switched off adding and editing services for you. You can still see the list.</Notice>}
+      {user.role === 'OWNER' && <p className="muted small">Bookings for services you add go to your team of staff, never to you. Add staff in the Team tab first.</p>}
+      {editId && data && !data.services.some((s) => s.id === Number(editId)) && <Notice kind="info">That service was added by someone else, so you cannot change it.</Notice>}
       {data && (
         <div className="table-wrap">
           <table>
@@ -97,8 +107,8 @@ function Services() {
                   <td>{s.name}</td><td>{data.categories.find((c) => c.id === s.categoryId)?.name ?? ''}</td>
                   <td>{formatMoney(s.priceCents, s.currency)}</td><td>{s.active ? 'Yes' : 'Hidden'}</td>
                   <td className="actions">
-                    <button type="button" className="button small" onClick={() => setEditing(s)}>Edit</button>
-                    <button type="button" className="button small alt" onClick={() => toggle(s)}>{s.active ? 'Hide' : 'Show'}</button>
+                    {canManage && <button type="button" className="button small" onClick={() => setEditing(s)}>Edit</button>}
+                    {canManage && <button type="button" className="button small alt" onClick={() => toggle(s)}>{s.active ? 'Hide' : 'Show'}</button>}
                   </td>
                 </tr>
               ))}
@@ -149,6 +159,8 @@ function Team() {
       <ul className="chip-list">
         {admins.map((a) => (
           <li key={a.id}>{a.fullName} <span className="muted small">{a.email}</span>
+            {a.role !== 'OWNER' && <Check checked={a.canManageServices !== false}
+              onChange={(v) => run(() => api(`/owner/admins/${a.id}`, { method: 'PATCH', body: { canManageServices: v } }))}>Can add and edit services</Check>}
             {a.role !== 'OWNER' && <button type="button" className="icon-button small" aria-label={`Remove ${a.fullName}`} onClick={() => run(() => api(`/owner/admins/${a.id}`, { method: 'DELETE' }))}><Icon name="close" size={16} /></button>}</li>
         ))}
       </ul>
@@ -183,15 +195,16 @@ function Stats() {
   );
 }
 
-export default function AdminPage() {
+export default function AdminPage({ params = {} }) {
   const { user, ready } = useAuth();
-  const [tab, setTab] = useState('bookings');
+  const [tab, setTab] = useState(params.tab || 'bookings');
+  useEffect(() => { if (params.tab) setTab(params.tab); }, [params.tab, params.edit]);
   if (!ready) return <Spinner />;
   if (user?.role !== 'ADMIN' && user?.role !== 'OWNER') return <section><h1>Admin</h1><p>This area is for studio staff only.</p></section>;
   const tabs = [['bookings', 'Bookings'], ['calendar', 'Calendar'], ['services', 'Services'], ['stats', 'Last 30 days'], ...(user.role === 'OWNER' ? [['team', 'Team']] : [])];
   return (
     <section>
-      <h1>Admin</h1>
+      <h1>{user.role === 'OWNER' ? 'Owner area' : 'Admin area'}</h1>
       <div className="tabs" role="tablist">
         {tabs.map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={tab === id} className={`tab${tab === id ? ' active' : ''}`} onClick={() => setTab(id)}>{label}</button>
@@ -199,7 +212,7 @@ export default function AdminPage() {
       </div>
       {tab === 'bookings' && <Bookings />}
       {tab === 'calendar' && <BookingsCalendar staff />}
-      {tab === 'services' && <Services />}
+      {tab === 'services' && <Services editId={params.edit} />}
       {tab === 'stats' && <Stats />}
       {tab === 'team' && <Team />}
     </section>

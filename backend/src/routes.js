@@ -27,7 +27,7 @@ export function buildRoutes({ repo, svc, studio, assistant, config, clock = () =
   const chatLimiter = createRateLimiter({ windowMs: 60_000, max: 30, now: clock });
   const codeSendLimiter = createRateLimiter({ windowMs: 60 * 60_000, max: 8, now: clock });
   const captchaLimiter = createRateLimiter({ windowMs: 10 * 60_000, max: 60, now: clock });
-  const publicUser = (u) => ({ id: u.id, email: u.email, fullName: u.fullName, role: u.role });
+  const publicUser = (u) => ({ id: u.id, email: u.email, fullName: u.fullName, role: u.role, canManageServices: u.role === 'OWNER' || u.canManageServices !== false });
 
   // ---- sign-in checks: a picture puzzle first, then (when email is set up) a six-digit code.
   // Every check is written as one JSON line ({"type":"captcha","action":...,"ok":...,"ip":...}) so a log analyzer or firewall can read it.
@@ -224,9 +224,10 @@ export function buildRoutes({ repo, svc, studio, assistant, config, clock = () =
       if (input.durationMinutes === undefined) { input.durationMinutes = 60; input.showMinutes = false; }
       if (input.durationMinutes % 5 !== 0) throw new HttpError(400, 'VALIDATION', 'Some fields are not valid.', { durationMinutes: 'must be a multiple of 5' });
       if (input.linkUrl && !input.linkText) input.linkText = 'Open link';
-      const person = await studio.ensureStaff(user);
+      studio.assertCanManage(user);
       const service = await svc.adminCreateService({ ...input, createdBy: user.id });
-      await repo.linkStaffService(person.id, service.id);
+      if (user.role === 'OWNER') await studio.shareWithAdmins(service.id);           // the owner is not given bookings
+      else await repo.linkStaffService((await studio.ensureStaff(user)).id, service.id);
       return { status: 201, body: { service } };
     } },
 
@@ -284,6 +285,12 @@ export function buildRoutes({ repo, svc, studio, assistant, config, clock = () =
       requireCaptcha(body, 'add-staff', ip);
       const { email } = parse({ email: v.email() }, body);
       return { status: 201, body: { admin: await studio.makeAdmin({ email }) } };
+    } },
+    { method: 'patch', path: '/owner/admins/:id', auth: 'owner', async handler({ params, body }) {
+      const { id } = parse({ id: v.int({ min: 1 }) }, params);
+      const input = parse({ canManageServices: v.boolean() }, body);
+      await studio.setAdminPermissions({ id, ...input });
+      return { ok: true };
     } },
     { method: 'delete', path: '/owner/admins/:id', auth: 'owner', async handler({ params }) {
       const { id } = parse({ id: v.int({ min: 1 }) }, params);

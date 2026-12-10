@@ -19,6 +19,7 @@ import ProfilePage from './pages/ProfilePage.jsx';
 import AuthPage from './pages/AuthPage.jsx';
 import AdminPage from './pages/AdminPage.jsx';
 import AssistantPage from './pages/AssistantPage.jsx';
+import ServicePage from './pages/ServicePage.jsx';
 
 const PORTFOLIO_URL = import.meta.env.VITE_PORTFOLIO_URL || 'https://aachar-0.github.io/';
 const SOURCE_URL = import.meta.env.VITE_SOURCE_URL || 'https://github.com/AAchar-0/booking-assistant';
@@ -130,6 +131,7 @@ export default function App() {
   } else {
     const bumped = () => setBookingsVersion((n) => n + 1);
     switch (route.path) {
+      case '/service': page = <ServicePage params={route.params} />; break;
       case '/book': page = <BookPage params={route.params} onBooked={bumped} />; break;
       case '/mine': page = <MyBookingsPage version={bookingsVersion} />; break;
       case '/calendar': page = <CalendarPage version={bookingsVersion} />; break;
@@ -139,7 +141,7 @@ export default function App() {
       case '/profile': page = <ProfilePage />; break;
       case '/assistant': page = <AssistantPage onBooked={bumped} />; break;
       case '/login': page = <AuthPage next={route.params.next} />; break;
-      case '/admin': page = <AdminPage />; break;
+      case '/admin': page = <AdminPage params={route.params} />; break;
       default: page = <ServicesPage params={route.params} />;
     }
   }
@@ -148,9 +150,9 @@ export default function App() {
   const items = [
     { id: 'services', icon: 'list', label: 'Services', run: () => goTo('/') , open: true },
     { id: 'categories', icon: 'grid', label: 'Categories', run: () => goTo('/categories'), open: true },
-    { id: 'mine', icon: 'book', label: 'My bookings', short: 'Bookings', run: () => goTo('/mine') },
-    { id: 'calendar', icon: 'calendar', label: 'Calendar', run: () => goTo('/calendar') },
-    { id: 'chat', icon: 'chat', label: 'Chat', run: () => goTo('/chat') },
+    ...(isStaff ? [] : [{ id: 'mine', icon: 'book', label: 'My bookings', short: 'Bookings', run: () => goTo('/mine') }]),
+    { id: 'calendar', icon: 'calendar', label: isStaff ? 'Schedule' : 'Calendar', run: () => goTo('/calendar') },
+    { id: 'chat', icon: 'chat', label: isStaff ? 'Customer chats' : 'Chat', run: () => goTo('/chat') },
     ...(isStaff ? [{ id: 'admin', icon: 'shield', label: 'Admin', run: () => goTo('/admin') }] : []),
     user ? { id: 'out', icon: 'logout', label: 'Log out', run: doLogout } : { id: 'in', icon: 'login', label: 'Log in', run: () => goTo('/login') },
   ];
@@ -166,11 +168,11 @@ export default function App() {
 
   // Wide screens: a side bar on the left, in the usual order, with Log out last.
   const sideItems = [
-    { id: 'services', icon: 'list', label: 'Services', path: '/', also: ['/book'] },
+    { id: 'services', icon: 'list', label: 'Services', path: '/', also: ['/book', '/service'] },
     { id: 'categories', icon: 'grid', label: 'Categories', path: '/categories' },
-    { id: 'mine', icon: 'book', label: 'My bookings', path: '/mine' },
-    { id: 'calendar', icon: 'calendar', label: 'Calendar', path: '/calendar' },
-    { id: 'chat', icon: 'chat', label: 'Chat', path: '/chat' },
+    ...(isStaff ? [] : [{ id: 'mine', icon: 'book', label: 'My bookings', path: '/mine' }]),
+    { id: 'calendar', icon: 'calendar', label: isStaff ? 'Schedule' : 'Calendar', path: '/calendar' },
+    { id: 'chat', icon: 'chat', label: isStaff ? 'Customer chats' : 'Chat', path: '/chat' },
     { id: 'notifications', icon: 'bell', label: 'Notifications', path: '/notifications', count: unread },
     { id: 'ai', icon: 'bot', label: 'Ask AI', path: '/assistant' },
     { id: 'profile', icon: 'user', label: 'Profile', path: '/profile' },
@@ -212,7 +214,7 @@ export default function App() {
       <div className={wide ? 'layout' : 'layout single'}>
       {wide && (
         <aside className="sidebar" aria-label="Main">
-          <SearchBox direction="down" className="side-search" />
+          <div className="side-search-wrap"><SearchBox direction="down" className="side-search" /></div>
           <ul>
             {sideItems.map((i) => (
               <li key={i.id}>

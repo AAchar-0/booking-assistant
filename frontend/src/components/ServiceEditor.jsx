@@ -173,8 +173,6 @@ export default function ServiceEditor({ service, categories, onSaved, onCancel }
           <div className="btn-row">
             <input ref={poster} type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm" hidden onChange={(e) => { choose('picture', e.target.files[0], true); e.target.value = ''; }} />
             <button type="button" className="button" onClick={() => poster.current.click()}><Icon name="star" size={18} />Add a poster</button>
-          </div>
-          <div className="btn-row">
             <input ref={picture} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => { choose('picture', e.target.files[0]); e.target.value = ''; }} />
             <input ref={video} type="file" accept="video/mp4,video/webm" hidden onChange={(e) => { choose('video', e.target.files[0]); e.target.value = ''; }} />
             <button type="button" className="button alt" onClick={() => picture.current.click()}><Icon name="camera" size={18} />Add a picture</button>

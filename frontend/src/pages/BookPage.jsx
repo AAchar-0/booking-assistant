@@ -71,7 +71,7 @@ export default function BookPage({ params, onBooked }) {
           options={services.map((x) => ({ value: x.id, label: x.showMinutes ? `${x.name} (${x.durationMinutes} min)` : x.name }))} />
         <DateField label="Date" value={date} min={config.today} max={addDays(config.today, config.maxDaysAhead)} onChange={setDate} />
       </div>
-      {service && <MediaStrip media={service.media} />}
+      {service && <MediaStrip media={service.media} name={service.name} />}
       <p className="muted">All times are {config.timezone} time.{service && ` ${service.name}: ${formatMoney(service.priceCents, service.currency)}.`}</p>
 
       <Notice kind="error">{error}</Notice>

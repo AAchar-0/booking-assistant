@@ -10,14 +10,14 @@ import { formatMoney } from '../format.js';
 let cache = null;
 export const loadCatalog = () => (cache ? Promise.resolve(cache) : api('/services').then((r) => { cache = r; return r; }));
 
-export function matchServices(catalog, text) {
+export function matchServices(catalog, text, limit = 8) {
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
   if (!catalog || words.length === 0) return [];
   const cats = new Map(catalog.categories.map((c) => [c.id, c.name.toLowerCase()]));
   return catalog.services.filter((s) => {
     const hay = `${s.name} ${s.description} ${s.keywords || ''} ${cats.get(s.categoryId) || ''}`.toLowerCase();
     return words.every((w) => hay.includes(w));
-  }).slice(0, 8);
+  }).slice(0, limit);
 }
 
 export default function SearchBox({ direction = 'up', autoFocus = false, onDone, className = '' }) {

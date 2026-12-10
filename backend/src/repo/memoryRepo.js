@@ -30,11 +30,12 @@ export function createMemoryRepo({ clock = () => Date.now() } = {}) {
     // ---- users
     async createUser({ email, passwordHash, fullName, role = 'CUSTOMER', verified = true }) {
       if (users.some((u) => u.email.toLowerCase() === email.toLowerCase())) throw new RepoError('EMAIL_TAKEN');
-      const user = { id: nextId.user++, email, passwordHash, fullName, role, createdAt: new Date().toISOString(), emailVerifiedAt: verified ? new Date().toISOString() : null };
+      const user = { id: nextId.user++, email, passwordHash, fullName, role, createdAt: new Date().toISOString(), emailVerifiedAt: verified ? new Date().toISOString() : null, canManageServices: true };
       users.push(user);
       return clone(user);
     },
     async findUserByEmail(email) { return clone(users.find((u) => u.email.toLowerCase() === email.toLowerCase())); },
+    async setCanManageServices(id, flag) { const u = users.find((x) => x.id === id); if (!u) throw new RepoError('NOT_FOUND'); u.canManageServices = !!flag; return clone(u); },
     async findUserById(id) { return clone(users.find((u) => u.id === id)); },
     async setUserRole(id, role) { const u = users.find((x) => x.id === id); if (!u) throw new RepoError('NOT_FOUND'); u.role = role; return clone(u); },
     async markEmailVerified(id) { const u = users.find((x) => x.id === id); if (u && !u.emailVerifiedAt) u.emailVerifiedAt = new Date().toISOString(); return clone(u); },
